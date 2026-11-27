@@ -6,7 +6,18 @@ from tensorflow.keras import layers
 
 def build_model_b(num_classes=38, input_shape=(224, 224, 3),
                   dense_units=512, dropout_rate=0.5, learning_rate=1e-3):
-    """Model B: ResNet-50 (ImageNet, frozen) plus a new classifier head."""
+    """Build Model B: pretrained ResNet-50 (frozen) plus a new classifier head.
+
+    Args:
+        num_classes: number of output classes.
+        input_shape: input image shape.
+        dense_units: units in the hidden Dense layer.
+        dropout_rate: dropout rate before the output layer.
+        learning_rate: learning rate for Adam.
+
+    Returns:
+        A compiled Keras model.
+    """
     base = keras.applications.ResNet50(
         include_top=False, weights="imagenet", input_shape=input_shape)
     base.trainable = False
@@ -32,7 +43,19 @@ def build_model_b(num_classes=38, input_shape=(224, 224, 3),
 def build_model_c(num_classes=38, input_shape=(224, 224, 3),
                   dense_units=512, dropout_rate=0.5,
                   unfreeze_last_n_layers=25, learning_rate=5e-5):
-    """Model C: ResNet-50 with the last N layers unfrozen for fine-tuning."""
+    """Build Model C: ResNet-50 with the last N layers unfrozen for fine-tuning.
+
+    Args:
+        num_classes: number of output classes.
+        input_shape: input image shape.
+        dense_units: units in the hidden Dense layer.
+        dropout_rate: dropout rate before the output layer.
+        unfreeze_last_n_layers: number of ResNet-50 layers to unfreeze.
+        learning_rate: small learning rate for fine-tuning.
+
+    Returns:
+        A compiled Keras model.
+    """
     model = build_model_b(num_classes, input_shape, dense_units, dropout_rate)
     model._name = "model_c"
 
@@ -54,7 +77,18 @@ def build_model_c(num_classes=38, input_shape=(224, 224, 3),
 
 
 def manual_train_step(model, x, y, optimizer, loss_fn):
-    """One manual training step using tf.GradientTape."""
+    """Run one manual training step using tf.GradientTape.
+
+    Args:
+        model: a Keras model.
+        x: batch of input images.
+        y: batch of one-hot labels.
+        optimizer: a Keras optimizer.
+        loss_fn: a Keras loss function.
+
+    Returns:
+        The loss value for this step.
+    """
     with tf.GradientTape() as tape:
         preds = model(x, training=True)
         loss = loss_fn(y, preds)
