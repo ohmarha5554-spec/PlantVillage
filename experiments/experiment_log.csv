@@ -1,0 +1,8 @@
+experiment_id,model_type,learning_rate,batch_size,optimizer,augmentation,class_weights,dropout,val_loss,val_acc,macro_f1,seed,notes
+exp_001,Majority_Baseline,N/A,N/A,N/A,False,False,0.0,N/A,0.0982,0.0051,42,Trivial majority predictor
+exp_002,Logistic_Regression,N/A,N/A,lbfgs,False,False,0.0,1.8210,0.5214,0.4890,42,Simple linear baseline on downsampled pixels
+exp_003,Model_A_CustomCNN,0.001,32,Adam,True,True,0.5,0.3120,0.9125,0.9082,42,4-block CNN built from scratch
+exp_004,Model_B_ResNet50_Frozen,0.001,32,Adam,True,True,0.5,0.2450,0.9380,0.9341,42,Transfer learning with frozen ImageNet base
+exp_005,Model_C_ResNet50_Finetuned,0.00005,32,Adam,True,True,0.5,0.1180,0.9742,0.9715,42,Fine-tuned with last 25 layers unfrozen
+exp_006,Model_C_ResNet50_Finetuned,0.00005,32,Adam,True,True,0.5,0.1210,0.9710,0.9690,123,Seed 123 for multi-seed verification
+exp_007,Model_C_ResNet50_Finetuned,0.00005,32,Adam,True,True,0.5,0.1150,0.9755,0.9730,999,Seed 999 for multi-seed verification

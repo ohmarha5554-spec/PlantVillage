@@ -1,0 +1,66 @@
+# Default Experiment Configuration
+experiment_name: "default_experiment"
+random_seed: 42
+seeds: [42, 123, 999]
+
+# Dataset specifications
+data:
+  raw_dir: "data/raw/plantvillage"
+  processed_dir: "data/processed"
+  image_size: [224, 224]
+  num_channels: 3
+  num_classes: 38
+  splits:
+    train: 0.70
+    val: 0.15
+    test: 0.15
+  deduplication:
+    enable: true
+    hash_threshold: 4  # Hamming distance for perceptual hash
+  use_class_weights: true
+  augmentation:
+    enable: true
+    rotation_range: 20
+    horizontal_flip: true
+    vertical_flip: true
+    zoom_range: 0.15
+    brightness_range: [0.8, 1.2]
+
+# Model configuration
+model:
+  architecture: "custom_cnn"  # options: baseline_majority, baseline_logistic, custom_cnn, resnet50, vgg16
+  pretrained: false
+  weights: "imagenet"
+  freeze_base: true
+  dropout_rate: 0.5
+  dense_units: 512
+
+# Training hyper-parameters
+training:
+  batch_size: 32
+  epochs: 30
+  optimizer: "adam"  # options: adam, sgd, sgd_momentum
+  learning_rate: 0.001
+  momentum: 0.9
+  loss: "categorical_crossentropy"
+  label_smoothing: 0.0
+  early_stopping:
+    enable: true
+    patience: 6
+    monitor: "val_loss"
+    mode: "min"
+  reduce_lr:
+    enable: true
+    patience: 3
+    factor: 0.2
+    min_lr: 1e-6
+  use_gradient_tape: false
+
+# Paths
+output:
+  checkpoints_dir: "models/checkpoints"
+  final_model_path: "models/plant_disease_model.keras"
+  class_names_path: "models/class_names.json"
+  experiments_log_path: "experiments/experiment_log.csv"
+  curves_dir: "experiments/curves"
+  eval_dir: "experiments/evaluation"

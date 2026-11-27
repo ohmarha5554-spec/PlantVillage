@@ -1,0 +1,28 @@
+# Model C: Fine-tuned ResNet-50 (Last Blocks Unfrozen)
+experiment_name: "model_c_resnet50_finetuned"
+random_seed: 42
+
+data:
+  image_size: [224, 224]
+  num_channels: 3
+  num_classes: 38
+  use_class_weights: true
+  augmentation:
+    enable: true
+
+model:
+  architecture: "resnet50"
+  pretrained: true
+  weights: "imagenet"
+  freeze_base: false
+  unfreeze_last_n_layers: 25
+  pooling: "avg"
+  dropout_rate: 0.5
+  dense_units: 512
+
+training:
+  batch_size: 32
+  epochs: 20
+  optimizer: "adam"
+  learning_rate: 0.00005  # lower learning rate for fine-tuning
+  loss: "categorical_crossentropy"

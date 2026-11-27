@@ -1,0 +1,25 @@
+# Model A: Custom CNN built from scratch
+experiment_name: "model_a_custom_cnn"
+random_seed: 42
+
+data:
+  image_size: [224, 224]
+  num_channels: 3
+  num_classes: 38
+  use_class_weights: true
+  augmentation:
+    enable: true
+
+model:
+  architecture: "custom_cnn"
+  filters: [32, 64, 128, 256]
+  kernel_size: 3
+  dropout_rate: 0.5
+  dense_units: 512
+
+training:
+  batch_size: 32
+  epochs: 30
+  optimizer: "adam"
+  learning_rate: 0.001
+  loss: "categorical_crossentropy"
