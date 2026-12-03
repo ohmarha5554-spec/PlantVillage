@@ -146,7 +146,9 @@ def train_single_run(config: Dict[str, Any], seed: int = 42) -> Dict[str, Any]:
             input_shape=(img_size[0], img_size[1], 3),
             num_classes=num_classes,
             dropout_rate=dropout,
-            dense_units=dense_units
+            dense_units=dense_units,
+            filters=tuple(config.get("model", {}).get("filters", [32, 64, 128, 256])),
+            kernel_size=config.get("model", {}).get("kernel_size", 3)
         )
     elif arch in ["resnet50", "vgg16"]:
         freeze = config.get("model", {}).get("freeze_base", True)

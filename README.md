@@ -44,6 +44,7 @@ PlantVillage/
 │   └── 02_results.ipynb    # Model evaluation, comparison & curves
 ├── src/                    # Modular source code
 │   ├── data.py             # Image loading, cleaning, hash deduplication, splitting, augmentation
+│   ├── baselines.py        # Majority and logistic-regression baselines; optional Model A comparison
 │   ├── models.py           # Baselines, Custom CNN, Transfer Learning (ResNet-50 / VGG16)
 │   ├── train.py            # Training loop, callbacks, manual GradientTape step, multi-seed
 │   ├── evaluate.py         # Test-set evaluation, confusion matrix, ROC-AUC, error analysis
@@ -140,6 +141,16 @@ Train the Custom CNN (Model A):
 python -m src.train --config configs/model_a_custom_cnn.yaml
 ```
 
+Compare the majority and logistic-regression baselines with Model A on the
+same saved validation split:
+```bash
+python -m src.baselines --model models/plant_disease_model.keras
+```
+This writes the accuracy, macro-precision, macro-recall, and macro-F1 results
+to `experiments/baseline_comparison.csv`. Logistic regression uses RGB pixels
+downsampled to 32×32; use `--pixel-size` to change this resolution. Omit
+`--model` to run only the two baselines.
+
 Train Fine-tuned ResNet-50 (Model C) across 3 seeds:
 ```bash
 python -m src.train --config configs/model_c_finetune.yaml --multi-seed
@@ -171,7 +182,7 @@ streamlit run app/app.py
 | :--- | :--- | :---: | :--- | :--- |
 | **1. Tech Lead** | Omar Hany Adel | 24100597 | Problem formulation, repository architecture, integration, code review, final model selection | Project skeleton, config system, training entry point, multi-seed runner, final results table |
 | **2. Data Engineer** | Adham Mohamed Waheed | 24100500 | Image loading, hash deduplication, stratified splitting, scaling, augmentation, class weighting | `data/` module, `src/data.py`, leakage checks |
-| **3. Baseline & Analysis Engineer** | Khaled Mohamed Ahmed | 24100541 | Exploratory data analysis, trivial and learned linear baselines | `notebooks/01_eda.ipynb`, Model A comparison against baselines |
+| **3. Baseline & Analysis Engineer** | Khaled Mohamed Ahmed | 24100541 | Exploratory data analysis, trivial and learned linear baselines | `notebooks/01_eda.ipynb`, `src/baselines.py`, Model A comparison against baselines |
 | **4. Model Architect** | Nouran Reda Moustafa | 24100658 | Architecture design, analytical parameter counts, regularization | `src/models.py`, Models B & C, manual `tf.GradientTape` step |
 | **5. Experimentation Engineer** | Shahd Emad Eldeen Mossad | 24100568 | Hyperparameter tuning, experiment runner, tracking logs and curves | `experiments/` tracker, learning curve plots, LR / batch size / optimizer ablations |
 | **6. Evaluation & Deployment Engineer** | Mohamed Yasser Mohamed | 24100631 | Test evaluation, confusion matrix, ROC curves, error analysis, demo app | `src/evaluate.py`, `src/predict.py`, `app/app.py` |
