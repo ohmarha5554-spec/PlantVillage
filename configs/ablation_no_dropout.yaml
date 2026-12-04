@@ -1,0 +1,28 @@
+# Ablation Study 3: Without Dropout Regularization (Model B reference)
+# Owner: Nouran Reda Moustafa (24100658) — Role 4: Model Architect (regularization ablation)
+experiment_name: "ablation_no_dropout"
+random_seed: 42
+
+data:
+  image_size: [224, 224]
+  num_channels: 3
+  num_classes: 38
+  use_class_weights: true
+  augmentation:
+    enable: true
+
+model:
+  architecture: "resnet50"
+  pretrained: true
+  weights: "imagenet"
+  freeze_base: true
+  pooling: "avg"
+  dropout_rate: 0.0
+  dense_units: 512
+
+training:
+  batch_size: 32
+  epochs: 25
+  optimizer: "adam"
+  learning_rate: 0.001
+  loss: "categorical_crossentropy"

@@ -1,0 +1,200 @@
+"""
+tests/test_repo_and_data.py
+Owners: Omar Hany Adel (24100597 — Tech Lead, repo & config integrity)
+        & Adham Mohamed Waheed (24100500 — Data Engineer, smoke-test, dedup & leakage tests)
+"""
+
+import csv
+import importlib.util
+import json
+import py_compile
+import tempfile
+import unittest
+from pathlib import Path
+
+import numpy as np
+import yaml
+from PIL import Image
+
+from data.download_data import (
+    PLANT_VILLAGE_CLASSES,
+    _flatten_nested_plantvillage_dir,
+    create_smoke_test_dataset,
+    verify_dataset,
+)
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+HAS_PANDAS = importlib.util.find_spec("pandas") is not None
+HAS_SKLEARN = importlib.util.find_spec("sklearn") is not None
+
+
+class TestRepositoryIntegrity(unittest.TestCase):
+    """Validates repository files, configs, notebooks, and Python syntax."""
+
+    def test_required_files_exist(self):
+        required = [
+            "README.md",
+            "requirements.txt",
+            "src/__init__.py",
+            "src/data.py",
+            "src/baselines.py",
+            "src/models.py",
+            "src/train.py",
+            "src/run_experiments.py",
+            "src/evaluate.py",
+            "src/predict.py",
+            "data/download_data.py",
+            "app/app.py",
+            "experiments/experiment_log.csv",
+            "experiments/curves/learning_rate_accuracy.png",
+            "experiments/curves/learning_rate_loss.png",
+            "experiments/curves/batch_size_accuracy.png",
+            "experiments/curves/batch_size_loss.png",
+            "experiments/curves/optimizer_accuracy.png",
+            "experiments/curves/optimizer_loss.png",
+            "models/class_names.json",
+            "notebooks/01_eda.ipynb",
+            "notebooks/02_results.ipynb",
+            "notebooks/03_model_architect_experiments.ipynb",
+            "notebooks/04_hyperparameter_tuning.ipynb",
+            "report/param_count.md",
+        ]
+        for rel in required:
+            self.assertTrue((REPO_ROOT / rel).exists(), f"Missing required file: {rel}")
+
+    def test_no_duplicate_root_artifacts(self):
+        removed = [
+            "PlantVillage_Data_Colab.ipynb",
+            "notebooks/data.ipynb",
+            "notebooks/data.py",
+            "Experiments_Notebook_Shahd",
+            "MillStone3_Notebook_Shahd",
+        ]
+        for rel in removed:
+            self.assertFalse((REPO_ROOT / rel).exists(), f"Duplicate/misplaced artifact still exists: {rel}")
+
+    def test_python_files_compile(self):
+        py_files = list((REPO_ROOT / "src").glob("*.py")) + [
+            REPO_ROOT / "data" / "download_data.py",
+            REPO_ROOT / "app" / "app.py",
+        ]
+        for path in py_files:
+            py_compile.compile(str(path), doraise=True)
+
+    def test_yaml_configs_valid(self):
+        config_files = sorted((REPO_ROOT / "configs").glob("*.yaml"))
+        self.assertGreaterEqual(len(config_files), 7)
+        for cfg_path in config_files:
+            with open(cfg_path, "r", encoding="utf-8") as f:
+                cfg = yaml.safe_load(f)
+            self.assertIsInstance(cfg, dict, f"Invalid YAML in {cfg_path}")
+            self.assertIn("experiment_name", cfg)
+            self.assertIn("model", cfg)
+            self.assertIn("training", cfg)
+            if "data" in cfg and "splits" in cfg["data"]:
+                splits = cfg["data"]["splits"]
+                self.assertAlmostEqual(
+                    splits["train"] + splits["val"] + splits["test"], 1.0, places=5
+                )
+
+    def test_experiment_log_schema(self):
+        expected_cols = [
+            "run_id", "date", "author", "model", "learning_rate", "batch_size",
+            "optimizer", "dense_units", "dropout_rate", "augmentation",
+            "class_weights", "epochs", "random_seed", "training_time_sec",
+            "parameters", "train_loss", "train_acc", "val_loss", "val_acc",
+            "val_macro_f1", "notes",
+        ]
+        log_path = REPO_ROOT / "experiments" / "experiment_log.csv"
+        with open(log_path, "r", encoding="utf-8") as f:
+            reader = csv.DictReader(f)
+            self.assertEqual(reader.fieldnames, expected_cols)
+            rows = list(reader)
+        self.assertGreaterEqual(len(rows), 15)
+
+    def test_class_names_and_notebooks_valid_json(self):
+        with open(REPO_ROOT / "models" / "class_names.json", "r", encoding="utf-8") as f:
+            classes = json.load(f)
+        self.assertEqual(len(classes), 38)
+        self.assertEqual(classes, PLANT_VILLAGE_CLASSES)
+
+        for nb_path in (REPO_ROOT / "notebooks").glob("*.ipynb"):
+            with open(nb_path, "r", encoding="utf-8") as f:
+                nb = json.load(f)
+            self.assertIn("cells", nb, f"Invalid notebook: {nb_path}")
+            self.assertGreater(len(nb["cells"]), 3)
+
+
+class TestSmokeDataAcquisition(unittest.TestCase):
+    """Tests synthetic dataset generation, flattening, and corruption detection."""
+
+    def test_smoke_test_generation_and_verification(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "plantvillage"
+            create_smoke_test_dataset(dest, samples_per_class=2)
+            self.assertTrue(verify_dataset(dest))
+            self.assertEqual(len([d for d in dest.iterdir() if d.is_dir()]), 38)
+
+            # Corrupt one file and ensure verify_dataset catches it
+            bad_file = dest / PLANT_VILLAGE_CLASSES[0] / "corrupt.jpg"
+            bad_file.write_bytes(b"not an image")
+            self.assertFalse(verify_dataset(dest))
+
+    def test_flatten_nested_plantvillage_dir(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp)
+            nested_cls = dest / "PlantVillage" / "Tomato___healthy"
+            nested_cls.mkdir(parents=True)
+            Image.fromarray(np.zeros((16, 16, 3), dtype=np.uint8)).save(nested_cls / "img.png")
+
+            _flatten_nested_plantvillage_dir(dest)
+            self.assertTrue((dest / "Tomato___healthy" / "img.png").is_file())
+            self.assertFalse((dest / "PlantVillage").exists())
+
+
+@unittest.skipUnless(HAS_PANDAS and HAS_SKLEARN, "pandas and scikit-learn required")
+class TestDataPipelineAndLeakage(unittest.TestCase):
+    """Tests src.data scanning, hash-grouped splitting, leakage checks, and preprocessing."""
+
+    def test_hash_grouped_split_and_no_leakage(self):
+        from src.data import (
+            calculate_class_weights,
+            preprocess_pil_image,
+            scan_and_catalog_dataset,
+            split_dataset,
+            verify_no_leakage,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            rng = np.random.default_rng(123)
+            for cls_name in ("Apple___Apple_scab", "Apple___healthy", "Tomato___healthy"):
+                cls_dir = root / cls_name
+                cls_dir.mkdir(parents=True)
+                for i in range(10):
+                    arr = rng.integers(0, 255, (64, 64, 3), dtype=np.uint8)
+                    Image.fromarray(arr).save(cls_dir / f"img_{i}.png")
+                    if i == 0:
+                        # Add an exact duplicate of img_0; must stay in the same split
+                        Image.fromarray(arr).save(cls_dir / "img_0_dup.png")
+
+            df = scan_and_catalog_dataset(root)
+            self.assertEqual(len(df), 33)
+
+            train_df, val_df, test_df = split_dataset(df, random_state=42)
+            report = verify_no_leakage(train_df, val_df, test_df)
+            self.assertTrue(report["is_leak_free"])
+            self.assertEqual(report["path_overlap"], {"train_val": 0, "train_test": 0, "val_test": 0})
+            self.assertEqual(report["hash_overlap"], {"train_val": 0, "train_test": 0, "val_test": 0})
+
+            cw = calculate_class_weights(train_df)
+            self.assertEqual(len(cw), 3)
+
+            sample_tensor = preprocess_pil_image(train_df.iloc[0]["filepath"], target_size=(224, 224))
+            self.assertEqual(sample_tensor.shape, (1, 224, 224, 3))
+            self.assertGreaterEqual(float(sample_tensor.min()), 0.0)
+            self.assertLessEqual(float(sample_tensor.max()), 1.0)
+
+
+if __name__ == "__main__":
+    unittest.main()

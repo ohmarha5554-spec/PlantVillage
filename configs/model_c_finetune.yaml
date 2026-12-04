@@ -1,4 +1,6 @@
 # Model C: Fine-tuned ResNet-50 (Last Blocks Unfrozen)
+# Owners: Nouran Reda Moustafa (24100658 — Model C architecture & frozen-vs-finetuned ablation)
+#         & Omar Hany Adel (24100597 — Tech Lead, 3-seed final model runs)
 experiment_name: "model_c_resnet50_finetuned"
 random_seed: 42
 
