@@ -1,4 +1,5 @@
 # PlantVillage Dataset Guide
+**Owner:** Adham Mohamed Waheed (`24100500`) — *Role 2: Data Engineer*
 
 ## Overview
 - **Dataset**: PlantVillage
@@ -21,7 +22,7 @@ python data/download_data.py --source kaggle
 ```
 or for generating a small local mock dataset for smoke testing the whole pipeline:
 ```bash
-python data/download_data.py --smoke-test
+python data/download_data.py --source smoke-test
 ```
 
 ### Option 2: Kaggle CLI

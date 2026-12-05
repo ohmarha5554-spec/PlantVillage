@@ -1,63 +1,72 @@
 """
 src/predict.py
-Inference pipeline for raw leaf images:
-- Preprocesses input image (resizing to 224x224, RGB validation, normalization)
-- Runs neural network inference
-- Returns top predicted class, confidence score, and top-5 probability distribution
-- Measures and reports inference time and model memory footprint
+Owner: Mohamed Yasser Mohamed (24100631) — Role 6: Evaluation & Deployment Engineer
+Work Package: Single-entry-point inference pipeline on raw leaf images, reusing
+src.data.preprocess_pil_image (Adham Mohamed Waheed) with latency & model size reporting.
 """
 
-import os
-import sys
-import time
-import json
+from __future__ import annotations
+
 import argparse
+import json
+import time
 from pathlib import Path
-from typing import Dict, Any, List
+from typing import Any, Dict, List, Tuple, Union
+
 import numpy as np
 from PIL import Image
-import tensorflow as tf
+
+from src.data import preprocess_pil_image
+import src.models  # noqa: F401 - ensures custom ImageNetPreprocessLayer is registered
 
 
 class PlantDiseasePredictor:
-    """Production-ready inference wrapper for plant disease classification."""
+    """Production-ready inference wrapper for PlantVillage disease classification."""
 
-    def __init__(self, model_path: str = "models/plant_disease_model.keras", class_names_path: str = "models/class_names.json"):
+    def __init__(
+        self,
+        model_path: Union[str, Path] = "models/plant_disease_model.keras",
+        class_names_path: Union[str, Path] = "models/class_names.json"
+    ):
         self.model_path = Path(model_path)
         self.class_names_path = Path(class_names_path)
         self.model = None
-        self.class_names = []
+        self.class_names: List[str] = []
+        self.target_size: Tuple[int, int] = (224, 224)
         self._load()
 
-    def _load(self):
+    def _load(self) -> None:
+        """Loads the serialized Keras model and class names mapping."""
         if not self.model_path.exists():
             raise FileNotFoundError(f"Model file not found at {self.model_path}")
         if not self.class_names_path.exists():
             raise FileNotFoundError(f"Class names mapping not found at {self.class_names_path}")
 
+        import tensorflow as tf
+
         print(f"Loading model from {self.model_path}...")
         self.model = tf.keras.models.load_model(str(self.model_path))
+        if len(self.model.input_shape) >= 3 and self.model.input_shape[1] and self.model.input_shape[2]:
+            self.target_size = (int(self.model.input_shape[1]), int(self.model.input_shape[2]))
 
-        with open(self.class_names_path, "r") as f:
+        with open(self.class_names_path, "r", encoding="utf-8") as f:
             self.class_names = json.load(f)
 
-    def preprocess_image(self, image_input: str or Image.Image, target_size=(224, 224)) -> np.ndarray:
-        """Preprocesses input image into a standardized 4D batch tensor."""
-        if isinstance(image_input, (str, Path)):
-            img = Image.open(image_input)
-        else:
-            img = image_input
+    def preprocess_image(
+        self,
+        image_input: Union[str, Path, Image.Image],
+        target_size: Tuple[int, int] | None = None
+    ) -> np.ndarray:
+        """Applies the shared training preprocessing pipeline to a raw leaf image."""
+        size = target_size or self.target_size
+        return preprocess_pil_image(image_input, target_size=size, add_batch_dim=True)
 
-        # Convert to RGB if needed (handling grayscale or RGBA)
-        if img.mode != "RGB":
-            img = img.convert("RGB")
-
-        img = img.resize(target_size, Image.Resampling.BILINEAR)
-        img_arr = np.array(img, dtype=np.float32) / 255.0
-        return np.expand_dims(img_arr, axis=0)
-
-    def predict(self, image_input: str or Image.Image, top_k: int = 5) -> Dict[str, Any]:
-        """Runs inference and returns predictions, confidences, and latency."""
+    def predict(
+        self,
+        image_input: Union[str, Path, Image.Image],
+        top_k: int = 5
+    ) -> Dict[str, Any]:
+        """Runs inference and returns predicted class, confidence, latency, and model size."""
         tensor = self.preprocess_image(image_input)
 
         start_time = time.perf_counter()
@@ -73,14 +82,11 @@ class PlantDiseasePredictor:
             predictions.append({
                 "class_index": int(idx),
                 "class_name": label,
-                "confidence": prob
+                "confidence": prob,
             })
 
         top_prediction = predictions[0]
-        # Health status check
         is_healthy = "healthy" in top_prediction["class_name"].lower()
-
-        # Model file size
         model_size_mb = self.model_path.stat().st_size / (1024 * 1024)
 
         return {
@@ -89,11 +95,22 @@ class PlantDiseasePredictor:
             "is_healthy": is_healthy,
             "inference_time_ms": round(inference_time_ms, 2),
             "model_size_mb": round(model_size_mb, 2),
-            "top_k": predictions
+            "top_k": predictions,
         }
 
 
-def main():
+def predict(
+    image_input: Union[str, Path, Image.Image],
+    model_path: Union[str, Path] = "models/plant_disease_model.keras",
+    class_names_path: Union[str, Path] = "models/class_names.json",
+    top_k: int = 5
+) -> Dict[str, Any]:
+    """Single-call convenience function matching predict.py entry-point requirements."""
+    predictor = PlantDiseasePredictor(model_path=model_path, class_names_path=class_names_path)
+    return predictor.predict(image_input, top_k=top_k)
+
+
+def main() -> None:
     parser = argparse.ArgumentParser(description="PlantVillage Inference Script")
     parser.add_argument("--image", type=str, required=True, help="Path to leaf image")
     parser.add_argument("--model", type=str, default="models/plant_disease_model.keras", help="Path to saved model")
@@ -101,8 +118,12 @@ def main():
     parser.add_argument("--top-k", type=int, default=5, help="Number of top predictions to display")
     args = parser.parse_args()
 
-    predictor = PlantDiseasePredictor(model_path=args.model, class_names_path=args.class_names)
-    results = predictor.predict(args.image, top_k=args.top_k)
+    results = predict(
+        image_input=args.image,
+        model_path=args.model,
+        class_names_path=args.class_names,
+        top_k=args.top_k,
+    )
 
     print("\n================ PREDICTION RESULTS ================")
     print(f"Image:          {args.image}")

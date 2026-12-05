@@ -1,17 +1,16 @@
 """
 app/app.py
-Interactive Streamlit web demonstration for PlantVillage Disease Classification.
-Provides real-time leaf image diagnosis, confidence metrics, and agricultural recommendations.
+Owner: Mohamed Yasser Mohamed (24100631) — Role 6: Evaluation & Deployment Engineer
+Work Package: Live interactive Streamlit demo application built on top of src.predict.
 """
 
-import os
 import sys
-import json
 import time
 from pathlib import Path
-from PIL import Image
+
 import numpy as np
 import streamlit as st
+from PIL import Image
 
 # Add project root to sys.path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -20,15 +19,13 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from data.download_data import PLANT_VILLAGE_CLASSES
 
-# Streamlit Page Configuration
 st.set_page_config(
     page_title="PlantVillage Leaf Disease Classifier",
     page_icon="🌿",
     layout="wide",
-    initial_sidebar_state="expanded"
+    initial_sidebar_state="expanded",
 )
 
-# Custom Styling
 st.markdown("""
 <style>
     .main-header {
@@ -41,12 +38,6 @@ st.markdown("""
         font-size: 1.1rem;
         color: #555;
         margin-bottom: 1.5rem;
-    }
-    .metric-card {
-        background-color: #f8f9fa;
-        border-radius: 8px;
-        padding: 16px;
-        border-left: 5px solid #2E7D32;
     }
     .healthy-badge {
         background-color: #e8f5e9;
@@ -74,101 +65,150 @@ def parse_class_label(label: str):
     return crop, disease
 
 
+def _discover_models() -> list[Path]:
+    """Finds saved .keras model checkpoints under models/."""
+    models_dir = PROJECT_ROOT / "models"
+    if not models_dir.exists():
+        return []
+    return sorted(models_dir.glob("**/*.keras"))
+
+
 @st.cache_resource
-def load_predictor():
-    """Loads inference predictor or falls back to synthetic mock for immediate UI testing."""
-    model_path = PROJECT_ROOT / "models" / "plant_disease_model.keras"
+def load_predictor(model_path_str: str):
+    """Loads PlantDiseasePredictor for a trained model, or falls back to demo mode."""
+    model_path = Path(model_path_str)
     class_names_path = PROJECT_ROOT / "models" / "class_names.json"
 
     if model_path.exists() and class_names_path.exists():
         try:
             from src.predict import PlantDiseasePredictor
             return PlantDiseasePredictor(str(model_path), str(class_names_path)), "Trained Model"
-        except Exception as e:
-            st.warning(f"Could not load trained model ({e}). Using demonstration predictor mode.")
+        except Exception as exc:
+            st.warning(f"Could not load trained model ({exc}). Falling back to demonstration mode.")
 
-    # Demonstration mode
     class MockPredictor:
+        """Synthetic fallback when no trained .keras weights exist locally."""
+
         def __init__(self):
             self.class_names = PLANT_VILLAGE_CLASSES
 
         def predict(self, image_input, top_k=5):
-            time.sleep(0.12)  # simulate inference
-            np.random.seed(int(time.time() * 1000) % 2**32)
-            # Pick a realistic sample prediction
-            top_idx = np.random.choice([0, 1, 3, 11, 20, 21, 22, 29, 30, 37])
+            start = time.perf_counter()
+            arr = np.asarray(image_input.convert("RGB").resize((64, 64)), dtype=np.int64)
+            seed = int(arr.sum()) % (2**31)
+            rng = np.random.default_rng(seed)
+
+            top_idx = int(rng.choice([0, 1, 3, 11, 20, 21, 22, 29, 30, 37]))
             top_cls = self.class_names[top_idx]
-            conf = float(np.random.uniform(0.88, 0.99))
+            conf = float(rng.uniform(0.84, 0.96))
 
-            other_indices = [i for i in range(len(self.class_names)) if i != top_idx]
-            np.random.shuffle(other_indices)
-
-            rem_probs = np.random.dirichlet(np.ones(top_k - 1)) * (1.0 - conf)
+            others = [i for i in range(len(self.class_names)) if i != top_idx]
+            rng.shuffle(others)
+            rem_probs = rng.dirichlet(np.ones(top_k - 1)) * (1.0 - conf)
 
             top_k_preds = [{"class_index": top_idx, "class_name": top_cls, "confidence": conf}]
-            for idx, p in zip(other_indices[:top_k - 1], rem_probs):
-                top_k_preds.append({"class_index": idx, "class_name": self.class_names[idx], "confidence": float(p)})
+            for idx, prob in zip(others[:top_k - 1], rem_probs):
+                top_k_preds.append({
+                    "class_index": idx,
+                    "class_name": self.class_names[idx],
+                    "confidence": float(prob),
+                })
 
+            elapsed_ms = (time.perf_counter() - start) * 1000.0
             return {
                 "predicted_class": top_cls,
                 "confidence": conf,
                 "is_healthy": "healthy" in top_cls.lower(),
-                "inference_time_ms": 118.5,
-                "model_size_mb": 94.2,
-                "top_k": top_k_preds
+                "inference_time_ms": round(elapsed_ms, 2),
+                "model_size_mb": 0.0,
+                "top_k": top_k_preds,
             }
 
-    return MockPredictor(), "Demonstration Mode"
+    return MockPredictor(), "Demonstration Mode (No Trained .keras Checkpoint Found)"
 
 
-def main():
+def main() -> None:
     st.markdown('<div class="main-header">🌿 PlantVillage Leaf Disease Classifier</div>', unsafe_allow_html=True)
-    st.markdown('<div class="sub-header">Deep Learning-Powered Agronomic Screening across 38 Plant Conditions</div>', unsafe_allow_html=True)
+    st.markdown(
+        '<div class="sub-header">Deep Learning-Powered Agronomic Screening across 38 Plant Conditions</div>',
+        unsafe_allow_html=True,
+    )
 
-    predictor, mode_status = load_predictor()
+    available_models = _discover_models()
+    default_model = PROJECT_ROOT / "models" / "plant_disease_model.keras"
+    model_options = [str(p) for p in available_models] if available_models else [str(default_model)]
 
-    # Sidebar
     st.sidebar.title("ℹ️ Project Info")
+    selected_model = st.sidebar.selectbox(
+        "Model Checkpoint",
+        options=model_options,
+        format_func=lambda p: str(Path(p).relative_to(PROJECT_ROOT)) if Path(p).is_relative_to(PROJECT_ROOT) else p,
+    )
+    predictor, mode_status = load_predictor(selected_model)
+
     st.sidebar.markdown(f"**Engine Status:** `{mode_status}`")
-    st.sidebar.markdown("**Course:** AIE231 Deep Learning")
-    st.sidebar.markdown("**Team:** Tech Lead Omar Hany Adel & Team")
+    st.sidebar.markdown("**Course:** AIE231 Neural Networks")
+    st.sidebar.markdown("**Demo Owner:** Mohamed Yasser Mohamed (24100631)")
+    st.sidebar.markdown("**Tech Lead:** Omar Hany Adel (24100597)")
+    with st.sidebar.expander("👥 Full Team Ownership"):
+        st.markdown(
+            "- **1. Tech Lead:** Omar Hany Adel (`24100597`)\n"
+            "- **2. Data Engineer:** Adham Mohamed Waheed (`24100500`)\n"
+            "- **3. Baseline & Analysis:** Khaled Mohamed Ahmed (`24100541`)\n"
+            "- **4. Model Architect:** Nouran Reda Moustafa (`24100658`)\n"
+            "- **5. Experimentation:** Shahd Emad Eldeen Mossad (`24100568`)\n"
+            "- **6. Evaluation & Deployment:** Mohamed Yasser Mohamed (`24100631`)"
+        )
     st.sidebar.markdown("---")
-    st.sidebar.markdown("### Supported Crops")
-    st.sidebar.markdown("- Apple, Blueberry, Cherry\n- Corn (Maize), Grape, Orange\n- Peach, Bell Pepper, Potato\n- Raspberry, Soybean, Squash\n- Strawberry, Tomato")
+    st.sidebar.markdown(
+        "### Supported Crops\n"
+        "- Apple, Blueberry, Cherry\n"
+        "- Corn (Maize), Grape, Orange\n"
+        "- Peach, Bell Pepper, Potato\n"
+        "- Raspberry, Soybean, Squash\n"
+        "- Strawberry, Tomato"
+    )
     st.sidebar.markdown("---")
     top_k_sel = st.sidebar.slider("Top Predictions to Show", min_value=3, max_value=10, value=5)
 
-    # Main UI
+    if mode_status != "Trained Model":
+        st.warning(
+            "Running in **Demonstration Mode** because no trained `.keras` checkpoint was found in `models/`. "
+            "Train a model via `python -m src.train --config configs/model_c_finetune.yaml` to run real neural inference."
+        )
+
     col1, col2 = st.columns([1, 1.2])
+    active_image = None
 
     with col1:
         st.subheader("1. Upload Leaf Image")
         uploaded_file = st.file_uploader("Select an RGB leaf photo (.jpg, .jpeg, .png)", type=["jpg", "jpeg", "png"])
 
         if uploaded_file is not None:
-            image = Image.open(uploaded_file)
-            st.image(image, caption="Uploaded Leaf Specimen", use_column_width=True)
+            st.session_state["use_sample_leaf"] = False
+            active_image = Image.open(uploaded_file)
+            st.image(active_image, caption="Uploaded Leaf Specimen", use_column_width=True)
         else:
-            st.info("👆 Upload an image or select a sample image below to begin analysis.")
+            st.info("👆 Upload an image or click below to test with a synthetic sample leaf image.")
             if st.button("Use Sample Leaf Image"):
-                # Generate sample leaf pattern for test
+                st.session_state["use_sample_leaf"] = True
+
+            if st.session_state.get("use_sample_leaf", False):
                 sample_arr = np.zeros((224, 224, 3), dtype=np.uint8)
                 sample_arr[:, :, 1] = 160
-                sample_arr[50:120, 50:120, 0] = 180  # simulated spot
-                image = Image.fromarray(sample_arr)
-                st.image(image, caption="Generated Sample Leaf", use_column_width=True)
-                uploaded_file = "sample"
+                sample_arr[50:120, 50:120, 0] = 180
+                active_image = Image.fromarray(sample_arr)
+                st.image(active_image, caption="Generated Sample Leaf", use_column_width=True)
 
     with col2:
-        st.subheader("2. Diagnostic Diagnosis & Screening")
-        if uploaded_file is not None:
+        st.subheader("2. Disease Diagnosis & Screening")
+        if active_image is not None:
             with st.spinner("Analyzing leaf pathology through neural network..."):
-                results = predictor.predict(image, top_k=top_k_sel)
+                results = predictor.predict(active_image, top_k=top_k_sel)
 
             crop, condition = parse_class_label(results["predicted_class"])
             is_healthy = results["is_healthy"]
 
-            # Diagnosis Header
             st.markdown(f"### **{crop}** — *{condition}*")
             if is_healthy:
                 st.markdown('<span class="healthy-badge">✔ HEALTHY SPECIMEN</span>', unsafe_allow_html=True)
@@ -188,14 +228,21 @@ def main():
                 label_display = f"{c_crop} - {c_cond}"
                 prob = item["confidence"]
                 st.write(f"**{label_display}**: `{prob:.2%}`")
-                st.progress(float(prob))
+                st.progress(min(max(float(prob), 0.0), 1.0))
 
             st.markdown("---")
             st.markdown("#### **Agronomist Recommendation**")
             if is_healthy:
-                st.success("No pathogen markers identified. Maintain standard hydration, sunlight exposure, and regular monitoring.")
+                st.success(
+                    "No pathogen markers identified. Maintain standard hydration, sunlight exposure, "
+                    "and periodic field monitoring."
+                )
             else:
-                st.warning(f"Immediate inspection advised for **{condition}** on **{crop}**. Consider isolating affected plants to prevent spread and consult certified agricultural extension guidelines.")
+                st.warning(
+                    f"Inspection advised for **{condition}** on **{crop}**. Isolate affected foliage "
+                    "and consult certified agricultural extension guidelines (this tool is an educational "
+                    "screening prototype, not an official agronomic certification)."
+                )
         else:
             st.write("Awaiting image input...")
 

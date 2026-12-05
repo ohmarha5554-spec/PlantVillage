@@ -1,4 +1,5 @@
 # Model B: Transfer Learning with ResNet-50 (Frozen Base)
+# Owner: Nouran Reda Moustafa (24100658) — Role 4: Model Architect
 experiment_name: "model_b_resnet50_frozen"
 random_seed: 42
 
