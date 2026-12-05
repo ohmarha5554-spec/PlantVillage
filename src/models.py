@@ -1,30 +1,259 @@
-"""Model definitions for Model B and Model C (transfer learning on PlantVillage)."""
-import tensorflow as tf
-from tensorflow import keras
-from tensorflow.keras import layers
+"""
+src/models.py
+Primary Owner: Nouran Reda Moustafa (24100658) — Role 4: Model Architect
+Work Package: Neural architecture design (Model B & Model C), regularization,
+analytical hand parameter counts vs model.summary(), and manual tf.GradientTape step.
+Contributors: Khaled Mohamed Ahmed (24100541) — Baseline architectures & Model A comparison.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence, Tuple
+
+import numpy as np
+from sklearn.linear_model import LogisticRegression
+
+if TYPE_CHECKING:
+    import tensorflow as tf
 
 
-def build_model_b(num_classes=38, input_shape=(224, 224, 3),
-                  dense_units=512, dropout_rate=0.5, learning_rate=1e-3):
-    """Build Model B: pretrained ResNet-50 (frozen) plus a new classifier head.
+def _require_tensorflow():
+    """Lazily imports TensorFlow when neural architectures are constructed."""
+    try:
+        import tensorflow as tf
+        return tf
+    except ImportError as exc:
+        raise ImportError(
+            "TensorFlow is required to build or run neural network models. "
+            "Install dependencies via: pip install -r requirements.txt"
+        ) from exc
 
-    Args:
-        num_classes: number of output classes.
-        input_shape: input image shape.
-        dense_units: units in the hidden Dense layer.
-        dropout_rate: dropout rate before the output layer.
-        learning_rate: learning rate for Adam.
 
-    Returns:
-        A compiled Keras model.
+# =====================================================================
+# 1. Baseline Models — Owner: Khaled Mohamed Ahmed (24100541)
+# =====================================================================
+
+class MajorityClassBaseline:
+    """Trivial classification baseline that always predicts the most frequent training class."""
+
+    def __init__(self, num_classes: int = 38):
+        self.majority_class: Optional[int] = None
+        self.num_classes: int = num_classes
+
+    def fit(self, y_train: np.ndarray) -> "MajorityClassBaseline":
+        """Finds the most frequent integer class label in y_train."""
+        y_arr = np.asarray(y_train, dtype=np.int64)
+        if y_arr.size == 0:
+            raise ValueError("y_train cannot be empty.")
+        counts = np.bincount(y_arr)
+        self.majority_class = int(np.argmax(counts))
+        self.num_classes = max(self.num_classes, int(y_arr.max()) + 1)
+        return self
+
+    def predict(self, x: np.ndarray) -> np.ndarray:
+        """Predicts the training majority class for every input sample."""
+        if self.majority_class is None:
+            raise RuntimeError("MajorityClassBaseline must be fitted before calling predict().")
+        return np.full((len(x),), self.majority_class, dtype=np.int64)
+
+    def predict_proba(self, x: np.ndarray) -> np.ndarray:
+        """Returns one-hot probability vectors concentrating 1.0 on the majority class."""
+        if self.majority_class is None:
+            raise RuntimeError("MajorityClassBaseline must be fitted before calling predict_proba().")
+        probs = np.zeros((len(x), self.num_classes), dtype=np.float32)
+        probs[:, self.majority_class] = 1.0
+        return probs
+
+
+def build_logistic_regression_baseline(
+    max_iter: int = 200,
+    C: float = 1.0,
+    random_state: int = 42
+) -> LogisticRegression:
+    """Builds a multinomial logistic regression baseline on flattened RGB pixels."""
+    return LogisticRegression(
+        max_iter=max_iter,
+        C=C,
+        solver="lbfgs",
+        random_state=random_state,
+    )
+
+
+def build_mlp_baseline(
+    input_shape: Tuple[int, int, int] = (32, 32, 3),
+    num_classes: int = 38,
+    hidden_units: int = 128,
+    dropout_rate: float = 0.3
+):
+    """Builds a simple single-hidden-layer MLP baseline on flattened pixels."""
+    tf = _require_tensorflow()
+    keras = tf.keras
+    layers = keras.layers
+
+    inputs = keras.Input(shape=input_shape, name="input_image")
+    x = layers.Flatten(name="flatten")(inputs)
+    x = layers.Dense(hidden_units, activation="relu", name="hidden_dense")(x)
+    if dropout_rate > 0.0:
+        x = layers.Dropout(dropout_rate, name="hidden_dropout")(x)
+    outputs = layers.Dense(num_classes, activation="softmax", name="predictions")(x)
+    return keras.Model(inputs=inputs, outputs=outputs, name="baseline_single_hidden_mlp")
+
+
+# =====================================================================
+# 2. Serializable ImageNet Preprocessing — Owner: Nouran Reda Moustafa (24100658)
+# =====================================================================
+
+try:
+    import tensorflow as _tf_mod
+    from tensorflow import keras as _keras_mod
+
+    @_keras_mod.utils.register_keras_serializable(package="plantvillage")
+    class ImageNetPreprocessLayer(_keras_mod.layers.Layer):
+        """
+        Converts RGB images scaled in [0, 1] (or [0, 255] when input_scale=1.0)
+        to Caffe-style BGR zero-centered ImageNet tensors without unsafe Lambda layers.
+        """
+
+        def __init__(self, input_scale: float = 255.0, **kwargs):
+            super().__init__(**kwargs)
+            self.input_scale = float(input_scale)
+
+        def call(self, inputs):
+            x = _tf_mod.cast(inputs, _tf_mod.float32) * self.input_scale
+            # RGB -> BGR
+            x = _tf_mod.reverse(x, axis=[-1])
+            means = _tf_mod.constant([103.939, 116.779, 123.68], dtype=_tf_mod.float32)
+            return x - means
+
+        def get_config(self) -> Dict[str, Any]:
+            config = super().get_config()
+            config.update({"input_scale": self.input_scale})
+            return config
+
+except ImportError:
+    ImageNetPreprocessLayer = None  # type: ignore[assignment,misc]
+
+
+# =====================================================================
+# 3. Neural Architectures (Model A: Khaled & Nouran | Model B & C: Nouran Reda)
+# =====================================================================
+
+def build_custom_cnn(
+    input_shape: Tuple[int, int, int] = (224, 224, 3),
+    num_classes: int = 38,
+    dropout_rate: float = 0.5,
+    dense_units: int = 512,
+    filters: Sequence[int] = (32, 64, 128, 256),
+    kernel_size: int = 3,
+    activation: str = "relu",
+    use_batch_norm: bool = True,
+    l2_reg: float = 0.0,
+    kernel_initializer: str = "he_normal"
+):
     """
-    base = keras.applications.ResNet50(
-        include_top=False, weights="imagenet", input_shape=input_shape)
-    base.trainable = False
+    Model A: Custom 4-block Convolutional Neural Network built from scratch.
 
-    inputs = keras.Input(shape=input_shape)
-    x = layers.Lambda(keras.applications.resnet50.preprocess_input,
-                      name="preprocess")(inputs)
+    Design justifications:
+    - 3x3 convolutions extract fine leaf lesion textures with minimal parameter cost.
+    - 'same' padding preserves spatial edge details across deep blocks.
+    - 2x2 MaxPooling progressively halves spatial size for translation invariance.
+    - BatchNormalization stabilizes internal activations; GlobalAveragePooling2D avoids
+      millions of parameters from Flatten; Dropout + Softmax + Categorical Cross-Entropy
+      regularize and produce calibrated 38-class probability distributions.
+    """
+    tf = _require_tensorflow()
+    keras = tf.keras
+    layers = keras.layers
+    reg = keras.regularizers.l2(l2_reg) if l2_reg and l2_reg > 0.0 else None
+
+    inputs = keras.Input(shape=input_shape, name="input_image")
+    x = inputs
+
+    for block_index, num_filters in enumerate(filters, start=1):
+        x = layers.Conv2D(
+            int(num_filters),
+            kernel_size,
+            padding="same",
+            use_bias=not use_batch_norm,
+            kernel_initializer=kernel_initializer,
+            kernel_regularizer=reg,
+            name=f"block{block_index}_conv",
+        )(x)
+        if use_batch_norm:
+            x = layers.BatchNormalization(name=f"block{block_index}_bn")(x)
+        x = layers.Activation(activation, name=f"block{block_index}_{activation}")(x)
+        x = layers.MaxPooling2D(pool_size=2, name=f"block{block_index}_pool")(x)
+
+    x = layers.GlobalAveragePooling2D(name="global_average_pooling")(x)
+    x = layers.Dense(
+        dense_units,
+        activation=activation,
+        kernel_initializer=kernel_initializer,
+        kernel_regularizer=reg,
+        name="classifier_dense",
+    )(x)
+    if dropout_rate > 0.0:
+        x = layers.Dropout(dropout_rate, name="classifier_dropout")(x)
+    outputs = layers.Dense(num_classes, activation="softmax", name="predictions")(x)
+
+    return keras.Model(inputs=inputs, outputs=outputs, name="model_a_custom_cnn")
+
+
+def build_transfer_model(
+    base_name: str = "resnet50",
+    input_shape: Tuple[int, int, int] = (224, 224, 3),
+    num_classes: int = 38,
+    freeze_base: bool = True,
+    unfreeze_last_n_layers: int = 0,
+    dropout_rate: float = 0.5,
+    dense_units: int = 512,
+    input_scale: float = 255.0
+):
+    """
+    Model B & Model C: ImageNet-pretrained ResNet-50 or VGG16 transfer-learning model.
+    - Model B: freeze_base=True (frozen feature extractor + new classification head).
+    - Model C: freeze_base=False, unfreeze_last_n_layers=25 (fine-tuned top layers with
+      BatchNormalization layers kept frozen for stable fine-tuning).
+    """
+    tf = _require_tensorflow()
+    keras = tf.keras
+    layers = keras.layers
+
+    application = base_name.lower()
+    if application == "resnet50":
+        base = keras.applications.ResNet50(
+            include_top=False,
+            weights="imagenet",
+            input_shape=input_shape,
+        )
+    elif application == "vgg16":
+        base = keras.applications.VGG16(
+            include_top=False,
+            weights="imagenet",
+            input_shape=input_shape,
+        )
+    else:
+        raise ValueError(f"Unsupported transfer-learning model: {base_name}")
+
+    if unfreeze_last_n_layers < 0:
+        raise ValueError("unfreeze_last_n_layers must be zero or greater.")
+
+    base.trainable = not freeze_base
+    if not freeze_base:
+        frozen_layer_count = (
+            max(0, len(base.layers) - unfreeze_last_n_layers)
+            if unfreeze_last_n_layers > 0
+            else 0
+        )
+        for layer in base.layers[:frozen_layer_count]:
+            layer.trainable = False
+        # Keep BatchNorm frozen for stable fine-tuning
+        for layer in base.layers:
+            if isinstance(layer, layers.BatchNormalization):
+                layer.trainable = False
+
+    inputs = keras.Input(shape=input_shape, name="input_image")
+    x = ImageNetPreprocessLayer(input_scale=input_scale, name=f"{application}_preprocess")(inputs)
     x = base(x, training=False)
     x = layers.GlobalAveragePooling2D(name="global_average_pooling")(x)
     x = layers.Dense(dense_units, activation="relu", name="classifier_dense")(x)
