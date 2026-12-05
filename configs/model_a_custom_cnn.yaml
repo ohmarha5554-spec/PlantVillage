@@ -1,4 +1,6 @@
 # Model A: Custom CNN built from scratch
+# Owners: Khaled Mohamed Ahmed (24100541 — Trains Model A & compares vs baselines)
+#         & Nouran Reda Moustafa (24100658 — Model A architecture & param counts)
 experiment_name: "model_a_custom_cnn"
 random_seed: 42
 
