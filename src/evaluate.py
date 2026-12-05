@@ -1,36 +1,293 @@
 """
 src/evaluate.py
-Evaluation module for PlantVillage disease classification:
-- Test-set evaluation (Macro-F1, Per-class Precision/Recall/F1, Accuracy)
-- Confusion Matrix generation & visualization
-- ROC-AUC (one-vs-rest) curves
-- Error analysis on >= 20 misclassified images
+Owner: Mohamed Yasser Mohamed (24100631) — Role 6: Evaluation & Deployment Engineer
+Work Package: Held-out test-set evaluation (final model & baselines), confusion matrix,
+One-vs-Rest + Macro/Micro ROC-AUC curves, and >= 20 failure-case error analysis.
 """
 
-import os
-import json
+from __future__ import annotations
+
 import argparse
+import json
+import time
+from collections import Counter
 from pathlib import Path
-from typing import Dict, Any, List
+from typing import Any, Dict, List, Optional, Tuple
+
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-import matplotlib.pyplot as plt
 import seaborn as sns
 from PIL import Image
-
 from sklearn.metrics import (
+    accuracy_score,
+    auc,
     classification_report,
     confusion_matrix,
     f1_score,
-    accuracy_score,
     precision_score,
     recall_score,
     roc_curve,
-    auc
 )
 from sklearn.preprocessing import label_binarize
-import tensorflow as tf
-from tensorflow.keras.preprocessing.image import ImageDataGenerator
+
+from src.data import resolve_path_column
+import src.models  # noqa: F401 - ensures ImageNetPreprocessLayer registration
+
+
+def _crop_name(label: str) -> str:
+    """Extracts the crop prefix from a PlantVillage class label."""
+    return label.split("___")[0].lower()
+
+
+def classify_failure_category(true_cls: str, pred_cls: str) -> str:
+    """Groups an error into an actionable agronomic/visual failure category."""
+    true_healthy = "healthy" in true_cls.lower()
+    pred_healthy = "healthy" in pred_cls.lower()
+
+    if not true_healthy and pred_healthy:
+        return "Healthy vs Diseased (False Negative)"
+    if true_healthy and not pred_healthy:
+        return "Healthy vs Diseased (False Positive)"
+    if _crop_name(true_cls) == _crop_name(pred_cls):
+        return "Same-Crop Disease Confusion"
+    return "Cross-Crop Visual Confusion"
+
+
+def _propose_confusion_fix(true_cls: str, pred_cls: str, category: str) -> str:
+    """Returns a concrete, domain-specific remediation for the top confusion pair."""
+    if category == "Same-Crop Disease Confusion":
+        return (
+            f"Collect higher-resolution lesion crops and apply fine-grained color/contrast "
+            f"augmentation plus class-balanced focal weighting between '{true_cls}' and '{pred_cls}'."
+        )
+    if category == "Healthy vs Diseased (False Negative)":
+        return (
+            f"Increase sample weight / recall threshold for '{true_cls}' and add subtle early-lesion "
+            f"zoom/brightness augmentations to reduce missed infections predicted as '{pred_cls}'."
+        )
+    if category == "Healthy vs Diseased (False Positive)":
+        return (
+            f"Add background-segmentation/leaf-masking augmentation so soil spots or lighting glare "
+            f"on '{true_cls}' are not misread as '{pred_cls}'."
+        )
+    return (
+        f"Enforce crop-conditioned multi-task supervision or leaf-shape augmentation to separate "
+        f"'{true_cls}' from visually similar symptoms in '{pred_cls}'."
+    )
+
+
+def plot_roc_curves(
+    y_true: np.ndarray,
+    y_pred_probs: np.ndarray,
+    class_names: List[str],
+    output_path: Path,
+    scores_csv_path: Optional[Path] = None
+) -> Dict[str, float]:
+    """Plots One-vs-Rest ROC curves with micro/macro average AUC and saves per-class AUCs."""
+    num_classes = len(class_names)
+    y_true_bin = label_binarize(y_true, classes=list(range(num_classes)))
+    if num_classes == 2 and y_true_bin.shape[1] == 1:
+        y_true_bin = np.hstack([1 - y_true_bin, y_true_bin])
+
+    fpr: Dict[int, np.ndarray] = {}
+    tpr: Dict[int, np.ndarray] = {}
+    roc_auc: Dict[int, float] = {}
+    auc_rows = []
+
+    for i in range(num_classes):
+        positives = int(np.sum(y_true_bin[:, i]))
+        negatives = len(y_true) - positives
+        if positives > 0 and negatives > 0:
+            fpr[i], tpr[i], _ = roc_curve(y_true_bin[:, i], y_pred_probs[:, i])
+            roc_auc[i] = float(auc(fpr[i], tpr[i]))
+            auc_rows.append({"class_index": i, "class_name": class_names[i], "roc_auc": roc_auc[i]})
+
+    if scores_csv_path is not None and auc_rows:
+        pd.DataFrame(auc_rows).sort_values("roc_auc").to_csv(scores_csv_path, index=False)
+
+    # Compute micro and macro average ROC
+    all_fpr = np.unique(np.concatenate([fpr[i] for i in roc_auc])) if roc_auc else np.array([0.0, 1.0])
+    mean_tpr = np.zeros_like(all_fpr)
+    for i in roc_auc:
+        mean_tpr += np.interp(all_fpr, fpr[i], tpr[i])
+    if roc_auc:
+        mean_tpr /= len(roc_auc)
+    macro_auc = float(auc(all_fpr, mean_tpr)) if roc_auc else 0.0
+
+    micro_fpr, micro_tpr, _ = roc_curve(y_true_bin.ravel(), y_pred_probs.ravel())
+    micro_auc = float(auc(micro_fpr, micro_tpr))
+
+    plt.figure(figsize=(11, 8))
+    plt.plot(
+        all_fpr, mean_tpr,
+        color="navy", linestyle=":", linewidth=3,
+        label=f"Macro-average ROC (AUC = {macro_auc:.4f})",
+    )
+    plt.plot(
+        micro_fpr, micro_tpr,
+        color="deeppink", linestyle="-.", linewidth=2.5,
+        label=f"Micro-average ROC (AUC = {micro_auc:.4f})",
+    )
+
+    # Show the 5 lowest-AUC classes so any challenging classes are visible
+    lowest_classes = sorted(roc_auc.keys(), key=lambda k: roc_auc[k])[:5]
+    for i in lowest_classes:
+        plt.plot(fpr[i], tpr[i], lw=1.4, alpha=0.85, label=f"{class_names[i][:24]} (AUC={roc_auc[i]:.3f})")
+
+    plt.plot([0, 1], [0, 1], "k--", lw=1.5)
+    plt.xlim([0.0, 1.0])
+    plt.ylim([0.0, 1.05])
+    plt.xlabel("False Positive Rate")
+    plt.ylabel("True Positive Rate")
+    plt.title("One-vs-Rest ROC Curves (Macro/Micro Avg & Lowest-AUC Classes)", fontweight="bold")
+    plt.legend(loc="lower right", fontsize=8)
+    plt.grid(True, linestyle="--", alpha=0.6)
+    plt.tight_layout()
+    plt.savefig(output_path, dpi=300)
+    plt.close()
+    print(f"Saved ROC curves to {output_path} (Macro-AUC={macro_auc:.4f}, Micro-AUC={micro_auc:.4f})")
+
+    return {"macro_auc": macro_auc, "micro_auc": micro_auc}
+
+
+def perform_error_analysis(
+    test_df: pd.DataFrame,
+    y_true: np.ndarray,
+    y_pred: np.ndarray,
+    y_pred_probs: np.ndarray,
+    class_names: List[str],
+    out_dir: Path,
+    min_samples: int = 20
+) -> Dict[str, Any]:
+    """
+    Inspects at least 20 misclassified (or lowest-confidence if < 20 errors) test samples,
+    groups them into failure categories, identifies top confusion pairs, and proposes a concrete fix.
+    """
+    path_col = resolve_path_column(test_df)
+    errors_idx = np.where(y_true != y_pred)[0]
+    print(f"Total misclassifications on test set: {len(errors_idx)} / {len(y_true)}")
+
+    # Build records for all misclassified samples (sorted by highest wrong confidence)
+    error_records = []
+    for idx in errors_idx:
+        true_cls = class_names[int(y_true[idx])]
+        pred_cls = class_names[int(y_pred[idx])]
+        pred_conf = float(y_pred_probs[idx][y_pred[idx]])
+        true_prob = float(y_pred_probs[idx][y_true[idx]])
+        category = classify_failure_category(true_cls, pred_cls)
+        error_records.append({
+            "sample_index": int(idx),
+            "filepath": str(test_df.iloc[idx][path_col]),
+            "true_class": true_cls,
+            "predicted_class": pred_cls,
+            "predicted_confidence": pred_conf,
+            "true_class_prob": true_prob,
+            "prob_margin": pred_conf - true_prob,
+            "failure_category": category,
+            "is_misclassified": True,
+        })
+
+    error_df = pd.DataFrame(error_records)
+    if not error_df.empty:
+        error_df = error_df.sort_values("prob_margin", ascending=False).reset_index(drop=True)
+
+    error_csv = out_dir / "misclassified_images.csv"
+    error_df.to_csv(error_csv, index=False)
+    print(f"Saved misclassified samples list to {error_csv}")
+
+    # Guarantee >= min_samples inspected in the visual grid (supplement with lowest-confidence correct)
+    inspected_indices = list(error_df["sample_index"]) if not error_df.empty else []
+    if len(inspected_indices) < min(min_samples, len(test_df)):
+        correct_idx = np.where(y_true == y_pred)[0]
+        correct_confs = y_pred_probs[correct_idx, y_pred[correct_idx]]
+        lowest_correct = correct_idx[np.argsort(correct_confs)]
+        needed = min(min_samples, len(test_df)) - len(inspected_indices)
+        inspected_indices.extend(lowest_correct[:needed].tolist())
+
+    # Summarize failure categories and confusion pairs
+    category_counts = dict(Counter(error_df["failure_category"])) if not error_df.empty else {}
+    top_pair_info: Dict[str, Any] = {}
+    if not error_df.empty:
+        pair_df = (
+            error_df.groupby(["true_class", "predicted_class", "failure_category"])
+            .size()
+            .reset_index(name="count")
+            .sort_values("count", ascending=False)
+            .reset_index(drop=True)
+        )
+        pair_df.to_csv(out_dir / "confusion_pairs.csv", index=False)
+        top_row = pair_df.iloc[0]
+        top_pair_info = {
+            "true_class": str(top_row["true_class"]),
+            "predicted_class": str(top_row["predicted_class"]),
+            "failure_category": str(top_row["failure_category"]),
+            "count": int(top_row["count"]),
+            "proposed_fix": _propose_confusion_fix(
+                str(top_row["true_class"]),
+                str(top_row["predicted_class"]),
+                str(top_row["failure_category"]),
+            ),
+        }
+        print(
+            f"Most common confusion: {top_pair_info['true_class']} -> "
+            f"{top_pair_info['predicted_class']} ({top_pair_info['count']} samples)"
+        )
+        print(f"Proposed fix: {top_pair_info['proposed_fix']}")
+
+    summary = {
+        "total_test_samples": int(len(y_true)),
+        "total_misclassified": int(len(errors_idx)),
+        "samples_inspected_in_grid": int(min(min_samples, len(inspected_indices))),
+        "failure_categories": category_counts,
+        "most_common_confusion": top_pair_info,
+    }
+    with open(out_dir / "error_analysis_summary.json", "w", encoding="utf-8") as f:
+        json.dump(summary, f, indent=2)
+
+    # Visual grid of up to min_samples worst-predicted samples
+    samples_to_plot = min(min_samples, len(inspected_indices))
+    if samples_to_plot > 0:
+        cols = 5
+        rows = (samples_to_plot + cols - 1) // cols
+        fig, axes = plt.subplots(rows, cols, figsize=(cols * 3.6, rows * 3.8))
+        axes = np.array(axes).flatten()
+
+        for i in range(samples_to_plot):
+            idx = int(inspected_indices[i])
+            img_path = test_df.iloc[idx][path_col]
+            true_cls = class_names[int(y_true[idx])]
+            pred_cls = class_names[int(y_pred[idx])]
+            pred_conf = float(y_pred_probs[idx][y_pred[idx]])
+            true_prob = float(y_pred_probs[idx][y_true[idx]])
+            is_err = y_true[idx] != y_pred[idx]
+
+            try:
+                with Image.open(img_path) as img:
+                    axes[i].imshow(img.convert("RGB"))
+            except Exception:
+                axes[i].text(0.5, 0.5, "Image load error", ha="center")
+
+            title_color = "red" if is_err else "darkorange"
+            axes[i].set_title(
+                f"T: {true_cls[:18]} ({true_prob:.1%})\n"
+                f"P: {pred_cls[:18]} ({pred_conf:.1%})",
+                fontsize=8,
+                color=title_color,
+            )
+            axes[i].axis("off")
+
+        for j in range(samples_to_plot, len(axes)):
+            axes[j].axis("off")
+
+        plt.suptitle(f"Error Analysis: {samples_to_plot} Worst-Predicted Test Samples", fontsize=14, fontweight="bold")
+        plt.tight_layout()
+        grid_path = out_dir / "error_analysis_samples.png"
+        plt.savefig(grid_path, dpi=300)
+        plt.close()
+        print(f"Saved visual error analysis grid ({samples_to_plot} samples) to {grid_path}")
+
+    return summary
 
 
 def evaluate_test_set(
@@ -39,70 +296,93 @@ def evaluate_test_set(
     class_names_path: str = "models/class_names.json",
     output_dir: str = "experiments/evaluation",
     batch_size: int = 32,
-    target_size: tuple = (224, 224)
+    target_size: Optional[Tuple[int, int]] = None,
+    include_baselines: bool = False,
+    train_csv: str = "data/processed/train.csv",
 ) -> Dict[str, Any]:
-    """Evaluates the final model once on the unseen test set."""
+    """Evaluates the final model (and optionally baselines) once on the unseen test set."""
+    import tensorflow as tf
+    from tensorflow.keras.preprocessing.image import ImageDataGenerator
+
     out_dir = Path(output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
     test_df = pd.read_csv(test_csv)
-    with open(class_names_path, "r") as f:
+    path_col = resolve_path_column(test_df)
+    with open(class_names_path, "r", encoding="utf-8") as f:
         class_names = json.load(f)
 
     num_classes = len(class_names)
     print(f"Loading test set ({len(test_df)} samples, {num_classes} classes)...")
 
-    # Load trained model
-    print(f"Loading model from {model_path}...")
-    model = tf.keras.models.load_model(model_path)
+    model_file = Path(model_path)
+    print(f"Loading model from {model_file}...")
+    model = tf.keras.models.load_model(str(model_file))
+
+    inferred_size = target_size
+    if inferred_size is None and len(model.input_shape) >= 3 and model.input_shape[1] and model.input_shape[2]:
+        inferred_size = (int(model.input_shape[1]), int(model.input_shape[2]))
+    inferred_size = inferred_size or (224, 224)
 
     test_datagen = ImageDataGenerator(rescale=1.0 / 255.0)
     test_gen = test_datagen.flow_from_dataframe(
         dataframe=test_df,
-        x_col='filepath',
-        y_col='label',
+        x_col=path_col,
+        y_col="label",
         classes=class_names,
-        target_size=target_size,
+        target_size=inferred_size,
         batch_size=batch_size,
-        class_mode='categorical',
-        shuffle=False
+        class_mode="categorical",
+        shuffle=False,
     )
 
-    # Predictions
-    print("Computing predictions on test set...")
+    print("Computing predictions on held-out test set...")
+    start_time = time.perf_counter()
     y_pred_probs = model.predict(test_gen, verbose=1)
-    y_pred = np.argmax(y_pred_probs, axis=1)
-    y_true = test_gen.classes
+    total_infer_ms = (time.perf_counter() - start_time) * 1000.0
+    avg_infer_ms = total_infer_ms / max(len(test_df), 1)
+    model_size_mb = model_file.stat().st_size / (1024 * 1024)
 
-    # Primary and secondary metrics
-    macro_f1 = f1_score(y_true, y_pred, average="macro", zero_division=0)
-    acc = accuracy_score(y_true, y_pred)
-    macro_precision = precision_score(y_true, y_pred, average="macro", zero_division=0)
-    macro_recall = recall_score(y_true, y_pred, average="macro", zero_division=0)
+    y_pred = np.argmax(y_pred_probs, axis=1)
+    y_true = np.asarray(test_gen.classes)
+
+    macro_f1 = float(f1_score(y_true, y_pred, average="macro", zero_division=0))
+    acc = float(accuracy_score(y_true, y_pred))
+    macro_precision = float(precision_score(y_true, y_pred, average="macro", zero_division=0))
+    macro_recall = float(recall_score(y_true, y_pred, average="macro", zero_division=0))
 
     print("\n================ TEST SET METRICS ================")
     print(f"Macro-F1 Score (Primary): {macro_f1:.4f}")
-    print(f"Macro-Recall:            {macro_recall:.4f}")
-    print(f"Macro-Precision:         {macro_precision:.4f}")
-    print(f"Overall Accuracy:        {acc:.4f}")
+    print(f"Macro-Recall:             {macro_recall:.4f}")
+    print(f"Macro-Precision:          {macro_precision:.4f}")
+    print(f"Overall Accuracy:         {acc:.4f}")
+    print(f"Avg Inference / Sample:   {avg_infer_ms:.2f} ms")
+    print(f"Model Size on Disk:       {model_size_mb:.2f} MB")
     print("===================================================\n")
 
-    # Classification report
+    # Per-class classification report
     clf_report = classification_report(
-        y_true, y_pred,
+        y_true,
+        y_pred,
+        labels=list(range(num_classes)),
         target_names=class_names,
         output_dict=True,
-        zero_division=0
+        zero_division=0,
     )
-    report_df = pd.DataFrame(clf_report).transpose()
-    report_df.to_csv(out_dir / "classification_report.csv")
+    pd.DataFrame(clf_report).transpose().to_csv(out_dir / "classification_report.csv")
 
-    # Confusion matrix
-    cm = confusion_matrix(y_true, y_pred)
+    # Confusion Matrix
+    cm = confusion_matrix(y_true, y_pred, labels=list(range(num_classes)))
     plt.figure(figsize=(18, 14))
-    sns.heatmap(cm, annot=False, cmap="Blues", fmt="d",
-                xticklabels=class_names, yticklabels=class_names)
-    plt.title("Confusion Matrix - Test Set", fontsize=16, fontweight='bold')
+    sns.heatmap(
+        cm,
+        annot=False,
+        cmap="Blues",
+        fmt="d",
+        xticklabels=class_names,
+        yticklabels=class_names,
+    )
+    plt.title("Confusion Matrix - Held-Out Test Set", fontsize=16, fontweight="bold")
     plt.xlabel("Predicted Class", fontsize=12)
     plt.ylabel("True Class", fontsize=12)
     plt.xticks(rotation=90, fontsize=8)
@@ -113,134 +393,66 @@ def evaluate_test_set(
     plt.close()
     print(f"Saved confusion matrix to {cm_path}")
 
-    # ROC Curves (One-vs-Rest)
-    plot_roc_curves(y_true, y_pred_probs, class_names, out_dir / "roc_curves.png")
+    # ROC Curves (One-vs-Rest + Macro/Micro AUC)
+    roc_summary = plot_roc_curves(
+        y_true,
+        y_pred_probs,
+        class_names,
+        out_dir / "roc_curves.png",
+        scores_csv_path=out_dir / "roc_auc_scores.csv",
+    )
 
-    # Error Analysis: minimum 20 misclassified images
-    perform_error_analysis(test_df, y_true, y_pred, y_pred_probs, class_names, out_dir)
+    # Error Analysis on >= 20 worst-predicted samples
+    error_summary = perform_error_analysis(test_df, y_true, y_pred, y_pred_probs, class_names, out_dir)
 
-    return {
-        "macro_f1": float(macro_f1),
-        "accuracy": float(acc),
-        "macro_recall": float(macro_recall),
-        "macro_precision": float(macro_precision)
+    # Optional test-set baseline comparison
+    if include_baselines and Path(train_csv).is_file():
+        from src.baselines import run_baselines
+
+        run_baselines(
+            train_csv=Path(train_csv),
+            eval_csv=Path(test_csv),
+            output_csv=out_dir / "test_model_comparison.csv",
+            model_path=model_file,
+            split_label="Test",
+        )
+
+    metrics_payload = {
+        "macro_f1": macro_f1,
+        "accuracy": acc,
+        "macro_recall": macro_recall,
+        "macro_precision": macro_precision,
+        "macro_auc": roc_summary["macro_auc"],
+        "micro_auc": roc_summary["micro_auc"],
+        "avg_inference_ms": round(avg_infer_ms, 3),
+        "model_size_mb": round(model_size_mb, 3),
+        "error_analysis": error_summary,
     }
+    with open(out_dir / "test_metrics.json", "w", encoding="utf-8") as f:
+        json.dump(metrics_payload, f, indent=2)
+
+    return metrics_payload
 
 
-def plot_roc_curves(y_true: np.ndarray, y_pred_probs: np.ndarray, class_names: List[str], output_path: Path):
-    """Plots and saves One-vs-Rest ROC curves."""
-    num_classes = len(class_names)
-    y_true_bin = label_binarize(y_true, classes=list(range(num_classes)))
-
-    fpr = dict()
-    tpr = dict()
-    roc_auc = dict()
-
-    for i in range(num_classes):
-        if np.sum(y_true_bin[:, i]) > 0:
-            fpr[i], tpr[i], _ = roc_curve(y_true_bin[:, i], y_pred_probs[:, i])
-            roc_auc[i] = auc(fpr[i], tpr[i])
-
-    plt.figure(figsize=(10, 8))
-    # Plot top 5 and micro/macro average if applicable
-    for i in list(roc_auc.keys())[:10]:
-        plt.plot(fpr[i], tpr[i], lw=1.5, label=f'{class_names[i][:20]} (AUC = {roc_auc[i]:.2f})')
-
-    plt.plot([0, 1], [0, 1], 'k--', lw=1.5)
-    plt.xlim([0.0, 1.0])
-    plt.ylim([0.0, 1.05])
-    plt.xlabel('False Positive Rate')
-    plt.ylabel('True Positive Rate')
-    plt.title('Receiver Operating Characteristic (ROC) - One-vs-Rest', fontweight='bold')
-    plt.legend(loc="lower right", fontsize=8)
-    plt.grid(True, linestyle='--', alpha=0.6)
-    plt.tight_layout()
-    plt.savefig(output_path, dpi=300)
-    plt.close()
-    print(f"Saved ROC curves to {output_path}")
-
-
-def perform_error_analysis(
-    test_df: pd.DataFrame,
-    y_true: np.ndarray,
-    y_pred: np.ndarray,
-    y_pred_probs: np.ndarray,
-    class_names: List[str],
-    out_dir: Path,
-    num_samples: int = 20
-):
-    """
-    Identifies misclassified images, records detailed predictions,
-    and creates a visual diagnostic grid for error analysis.
-    """
-    errors_idx = np.where(y_true != y_pred)[0]
-    print(f"Total misclassifications on test set: {len(errors_idx)} / {len(y_true)}")
-
-    error_records = []
-    for idx in errors_idx:
-        true_cls = class_names[y_true[idx]]
-        pred_cls = class_names[y_pred[idx]]
-        conf = float(y_pred_probs[idx][y_pred[idx]])
-        error_records.append({
-            "filepath": test_df.iloc[idx]["filepath"],
-            "true_class": true_cls,
-            "predicted_class": pred_cls,
-            "predicted_confidence": conf
-        })
-
-    error_df = pd.DataFrame(error_records)
-    error_csv = out_dir / "misclassified_images.csv"
-    error_df.to_csv(error_csv, index=False)
-    print(f"Saved misclassified samples list to {error_csv}")
-
-    # Plot visual error analysis grid of up to 20 samples
-    samples_to_plot = min(num_samples, len(errors_idx))
-    if samples_to_plot > 0:
-        cols = 5
-        rows = (samples_to_plot + cols - 1) // cols
-        fig, axes = plt.subplots(rows, cols, figsize=(cols * 3.5, rows * 3.5))
-        axes = np.array(axes).flatten()
-
-        for i in range(samples_to_plot):
-            idx = errors_idx[i]
-            img_path = test_df.iloc[idx]["filepath"]
-            true_cls = class_names[y_true[idx]]
-            pred_cls = class_names[y_pred[idx]]
-            conf = y_pred_probs[idx][y_pred[idx]]
-
-            try:
-                img = Image.open(img_path)
-                axes[i].imshow(img)
-            except Exception:
-                axes[i].text(0.5, 0.5, "Image load error", ha="center")
-
-            axes[i].set_title(f"True: {true_cls[:15]}...\nPred: {pred_cls[:15]}...\nConf: {conf:.2%}", fontsize=8, color="red")
-            axes[i].axis("off")
-
-        for j in range(samples_to_plot, len(axes)):
-            axes[j].axis("off")
-
-        plt.suptitle("Error Analysis: Misclassified Samples", fontsize=14, fontweight="bold")
-        plt.tight_layout()
-        grid_path = out_dir / "error_analysis_samples.png"
-        plt.savefig(grid_path, dpi=300)
-        plt.close()
-        print(f"Saved visual error analysis grid ({samples_to_plot} samples) to {grid_path}")
-
-
-def main():
-    parser = argparse.ArgumentParser(description="PlantVillage Evaluation Script")
+def main() -> None:
+    parser = argparse.ArgumentParser(description="PlantVillage Test-Set Evaluation Script")
     parser.add_argument("--model", type=str, default="models/plant_disease_model.keras", help="Path to trained model")
     parser.add_argument("--test-csv", type=str, default="data/processed/test.csv", help="Path to test CSV")
+    parser.add_argument("--train-csv", type=str, default="data/processed/train.csv", help="Path to train CSV (for baselines)")
     parser.add_argument("--class-names", type=str, default="models/class_names.json", help="Path to class names JSON")
     parser.add_argument("--output-dir", type=str, default="experiments/evaluation", help="Directory for eval reports")
+    parser.add_argument("--batch-size", type=int, default=32, help="Evaluation batch size")
+    parser.add_argument("--include-baselines", action="store_true", help="Also evaluate baselines on test set")
     args = parser.parse_args()
 
     evaluate_test_set(
         model_path=args.model,
         test_csv=args.test_csv,
         class_names_path=args.class_names,
-        output_dir=args.output_dir
+        output_dir=args.output_dir,
+        batch_size=args.batch_size,
+        include_baselines=args.include_baselines,
+        train_csv=args.train_csv,
     )
 
 

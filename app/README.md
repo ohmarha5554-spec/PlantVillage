@@ -1,4 +1,5 @@
 # Web Application Demo
+**Owner:** Mohamed Yasser Mohamed (`24100631`) — *Role 6: Evaluation & Deployment Engineer*
 
 This directory contains the interactive demo application built with **Streamlit** for real-time plant disease screening.
 

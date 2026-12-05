@@ -1,8 +1,16 @@
-experiment_id,model_type,learning_rate,batch_size,optimizer,augmentation,class_weights,dropout,val_loss,val_acc,macro_f1,seed,notes
-exp_001,Majority_Baseline,N/A,N/A,N/A,False,False,0.0,N/A,0.0982,0.0051,42,Trivial majority predictor
-exp_002,Logistic_Regression,N/A,N/A,lbfgs,False,False,0.0,1.8210,0.5214,0.4890,42,Simple linear baseline on downsampled pixels
-exp_003,Model_A_CustomCNN,0.001,32,Adam,True,True,0.5,0.3120,0.9125,0.9082,42,4-block CNN built from scratch
-exp_004,Model_B_ResNet50_Frozen,0.001,32,Adam,True,True,0.5,0.2450,0.9380,0.9341,42,Transfer learning with frozen ImageNet base
-exp_005,Model_C_ResNet50_Finetuned,0.00005,32,Adam,True,True,0.5,0.1180,0.9742,0.9715,42,Fine-tuned with last 25 layers unfrozen
-exp_006,Model_C_ResNet50_Finetuned,0.00005,32,Adam,True,True,0.5,0.1210,0.9710,0.9690,123,Seed 123 for multi-seed verification
-exp_007,Model_C_ResNet50_Finetuned,0.00005,32,Adam,True,True,0.5,0.1150,0.9755,0.9730,999,Seed 999 for multi-seed verification
+run_id,date,author,model,learning_rate,batch_size,optimizer,dense_units,dropout_rate,augmentation,class_weights,epochs,random_seed,training_time_sec,parameters,train_loss,train_acc,val_loss,val_acc,val_macro_f1,notes
+LR_1,2026-12-03,Shahd Emad Eldeen Mossad,Custom_CNN_128x128,0.001,64,Adam,128,0.4,True,False,5,42,82.83,114662,1.5707,0.5366,1.3794,0.5990,0.4288,Colab T4 tuning sweep (25% train subset; Mendeley PlantVillage)
+LR_2,2026-12-03,Shahd Emad Eldeen Mossad,Custom_CNN_128x128,0.0003,64,Adam,128,0.4,True,False,5,42,66.48,114662,2.1769,0.4062,2.1224,0.4131,0.2549,Colab T4 tuning sweep (25% train subset; Mendeley PlantVillage)
+LR_3,2026-12-03,Shahd Emad Eldeen Mossad,Custom_CNN_128x128,0.0001,64,Adam,128,0.4,True,False,5,42,93.55,114662,2.5881,0.3265,2.5592,0.3397,0.1589,Colab T4 tuning sweep (25% train subset; Mendeley PlantVillage)
+BS_1,2026-12-03,Shahd Emad Eldeen Mossad,Custom_CNN_128x128,0.001,32,Adam,128,0.4,True,False,5,42,90.83,114662,1.5596,0.5486,1.2648,0.6281,0.5076,Colab T4 tuning sweep (best LR=0.001; 25% train subset)
+BS_2,2026-12-03,Shahd Emad Eldeen Mossad,Custom_CNN_128x128,0.001,64,Adam,128,0.4,True,False,5,42,65.40,114662,1.4921,0.5566,1.6060,0.5405,0.4135,Colab T4 tuning sweep (25% train subset)
+BS_3,2026-12-03,Shahd Emad Eldeen Mossad,Custom_CNN_128x128,0.001,128,Adam,128,0.4,True,False,5,42,75.12,114662,1.7869,0.4958,1.9419,0.4785,0.3088,Colab T4 tuning sweep (25% train subset)
+OPT_1,2026-12-03,Shahd Emad Eldeen Mossad,Custom_CNN_128x128,0.001,32,SGD,128,0.4,True,False,5,42,90.14,114662,2.7336,0.2800,2.4080,0.3655,0.1507,Colab T4 optimizer study (25% train subset)
+OPT_2,2026-12-03,Shahd Emad Eldeen Mossad,Custom_CNN_128x128,0.001,32,SGD_Momentum,128,0.4,True,False,5,42,81.72,114662,2.8136,0.2586,2.5123,0.3103,0.0814,Colab T4 optimizer study (25% train subset)
+OPT_3,2026-12-03,Shahd Emad Eldeen Mossad,Custom_CNN_128x128,0.001,32,Adam,128,0.4,True,False,5,42,87.25,114662,1.6893,0.5166,1.4320,0.5981,0.4392,Colab T4 optimizer study (best optimizer=Adam; 25% train subset)
+B_dropout_0.5,2026-12-03,Nouran Reda Moustafa,Model_B_ResNet50_Frozen,0.001,32,Adam,512,0.5,False,True,10,42,,24656294,,0.9619,0.0845,0.9742,,Colab T4 TFDS PlantVillage (frozen base; Dropout=0.5 ablation)
+B_dropout_0.0,2026-12-03,Nouran Reda Moustafa,Model_B_ResNet50_Frozen,0.001,32,Adam,512,0.0,False,True,10,42,,24656294,,0.9922,0.1127,0.9745,,Colab T4 TFDS PlantVillage (frozen base; Dropout=0.0 ablation; val_loss unstable)
+B_frozen,2026-12-03,Nouran Reda Moustafa,Model_B_ResNet50_Frozen,0.001,32,Adam,512,0.5,False,True,10,42,,24656294,,0.9585,0.0735,0.9767,,Colab T4 TFDS PlantVillage (frozen base reference)
+C_finetuned,2026-12-03,Nouran Reda Moustafa,Model_C_ResNet50_Finetuned,0.00005,32,Adam,512,0.5,False,True,10,42,,24656294,,0.9958,0.0665,0.9832,,Colab T4 TFDS PlantVillage (last 25 layers unfrozen; best val_acc 0.9896)
+B_units_256,2026-12-04,Nouran Reda Moustafa,Model_B_ResNet50_Frozen,0.001,32,Adam,256,0.5,False,True,10,42,,24122022,,0.9522,0.0648,0.9797,,Colab T4 architecture width ablation (dense_units=256)
+B_units_1024,2026-12-04,Nouran Reda Moustafa,Model_B_ResNet50_Frozen,0.001,32,Adam,1024,0.5,False,True,10,42,,25724838,,0.9600,0.1051,0.9693,,Colab T4 architecture width ablation (dense_units=1024)
