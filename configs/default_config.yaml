@@ -29,7 +29,7 @@ data:
 
 # Model configuration
 model:
-  architecture: "custom_cnn"  # options: baseline_majority, baseline_logistic, custom_cnn, resnet50, vgg16
+  architecture: "custom_cnn"  # options: baseline_mlp, custom_cnn, resnet50, vgg16 (Majority & Logistic baselines in src/baselines.py)
   pretrained: false
   weights: "imagenet"
   freeze_base: true

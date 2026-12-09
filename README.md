@@ -6,29 +6,35 @@ An end-to-end, leak-free deep learning pipeline to detect and classify plant dis
 ---
 
 ## 📋 Table of Contents
-- [1. Problem Formulation](#1-problem-formulation)
-- [2. Repository Structure](#2-repository-structure)
+- [1. Problem Formulation & Dataset](#1-problem-formulation--dataset)
+- [2. Repository Structure](#2-repository-structure-with-per-file-ownership)
 - [3. Experimental Results](#3-experimental-results)
 - [4. Setup Instructions](#4-setup-instructions)
-- [5. Step-by-Step Run Instructions](#5-step-by-step-run-instructions)
-- [6. Team Ownership & Workflow](#6-team-ownership--workflow)
+- [5. Step-by-Step Run Instructions & Reproducibility](#5-step-by-step-run-instructions--reproducibility)
+- [6. Work Plan & Team Ownership](#6-work-plan--team-ownership)
 - [7. Citation & Dataset License](#7-citation--dataset-license)
 
 ---
 
-## 1. Problem Formulation
+## 1. Problem Formulation & Dataset
 Smallholder farmers and agricultural extension officers need an affordable, fast screening tool to diagnose leaf infections before outbreaks spread across a field. Given a raw RGB leaf photograph resized to `(224, 224, 3)` and normalized to `[0, 1]`, our model outputs a 38-way Softmax probability distribution trained with `categorical_crossentropy` loss across 14 crop species and 38 healthy/diseased classes. Missing an active infection (false negative) allows pathogens such as Late Blight to destroy an entire harvest, whereas misclassifying a healthy leaf as diseased (false positive) causes unnecessary fungicide cost and environmental runoff; because false negatives carry the higher agronomic cost and class frequencies in PlantVillage vary by over 10×, we select **Macro-F1** and **Per-Class Recall** as our primary metrics rather than raw accuracy alone.
+
+### Dataset Links
+- **Kaggle (Primary RGB Archive, 54,303 images, 38 classes):** [emmarex/plantdisease](https://www.kaggle.com/datasets/emmarex/plantdisease)
+- **TensorFlow Datasets (TFDS):** [plant_village catalog](https://www.tensorflow.org/datasets/catalog/plant_village)
+- **Mendeley Data (Raw Mirror):** [Plant Leaf Diseases Dataset](https://data.mendeley.com/datasets/tywbtsjrjv/1)
+- **Original Paper:** [Hughes & Salathé (2015), arXiv:1511.08060](https://arxiv.org/abs/1511.08060)
 
 ---
 
 ## 2. Repository Structure (with Per-File Ownership)
 ```text
 PlantVillage/
-├── README.md                                # [Omar Hany Adel | 24100597] Problem formulation, setup, results & integration
-├── requirements.txt                         # [Omar Hany Adel | 24100597] Pinned package versions
+├── README.md                                # [Omar Hany Adel | 24100597] Problem, dataset links, results table, reproducibility & run guide
+├── requirements.txt                         # [Omar Hany Adel | 24100597] Exact pinned package versions (Python 3.11)
 ├── .github/workflows/ci.yml                 # [Omar Hany Adel | 24100597] Continuous integration unit-test workflow
 ├── configs/                                 # One YAML file per experiment / ablation configuration
-│   ├── default_config.yaml                  # [Omar Hany Adel | 24100597] Base configuration & multi-seed settings
+│   ├── default_config.yaml                  # [Omar Hany Adel | 24100597] Base configuration & multi-seed settings (42, 123, 999)
 │   ├── model_a_custom_cnn.yaml              # [Khaled Mohamed Ahmed | 24100541] Model A (Custom CNN) config
 │   ├── model_b_transfer.yaml                # [Nouran Reda Moustafa | 24100658] Model B (Frozen ResNet-50) config
 │   ├── model_b_vgg16_transfer.yaml          # [Nouran Reda Moustafa | 24100658] Model B (Frozen VGG16) config
@@ -36,10 +42,10 @@ PlantVillage/
 │   ├── ablation_no_augmentation.yaml        # [Adham Mohamed Waheed | 24100500] Augmentation ablation config
 │   ├── ablation_no_class_weights.yaml       # [Adham Mohamed Waheed | 24100500] Class-imbalance ablation config
 │   └── ablation_no_dropout.yaml             # [Nouran Reda Moustafa | 24100658] Dropout regularization ablation config
-├── data/                                    # [Adham Mohamed Waheed | 24100500] Acquisition script & guide (no raw data in git)
+├── data/                                    # [Adham Mohamed Waheed | 24100500] Acquisition script & guide (no large raw data in git)
 │   ├── README.md                            # [Adham Mohamed Waheed | 24100500] Dataset guide & CC0 license details
-│   └── download_data.py                     # [Adham Mohamed Waheed | 24100500] Kaggle download, smoke-test & verification
-├── notebooks/                               # Notebooks import modular functions directly from src/
+│   └── download_data.py                     # [Adham Mohamed Waheed | 24100500] Kaggle/TFDS download, smoke-test & verification
+├── notebooks/                               # Modular EDA & results notebooks importing directly from src/
 │   ├── 01_eda.ipynb                         # [Khaled Mohamed Ahmed (24100541) & Adham Mohamed Waheed (24100500)] EDA & leakage checks
 │   ├── 02_results.ipynb                     # [Omar Hany Adel (24100597) & All Team] Consolidated results, ablations & error analysis
 │   ├── 03_model_architect_experiments.ipynb # [Nouran Reda Moustafa | 24100658] Model B/C dropout, freeze/unfreeze & width ablations
@@ -48,10 +54,10 @@ PlantVillage/
 │   ├── __init__.py                          # [Omar Hany Adel | 24100597] Package metadata
 │   ├── data.py                              # [Adham Mohamed Waheed | 24100500] Loading, dedup, splitting, leakage checks, augmentation
 │   ├── baselines.py                         # [Khaled Mohamed Ahmed | 24100541] Majority-class & Logistic Regression baselines
-│   ├── models.py                            # [Nouran Reda Moustafa | 24100658] Models A/B/C, param counts, GradientTape (+ Khaled baselines)
-│   ├── train.py                             # [Omar Hany Adel | 24100597] Training entry point, callbacks, logging, 3-seed final runs
+│   ├── models.py                            # [Nouran Reda Moustafa | 24100658] Baselines, Models A/B/C, hand param counts, GradientTape
+│   ├── train.py                             # [Omar Hany Adel | 24100597] Training entry point, callbacks, logging, 3-seed & --reproduce
 │   ├── run_experiments.py                   # [Shahd Emad Eldeen Mossad | 24100568] 1-factor tuning & 4-ablation suite runner
-│   ├── evaluate.py                          # [Mohamed Yasser Mohamed | 24100631] Test-set evaluation, CM, ROC-AUC, >=20 error analysis
+│   ├── evaluate.py                          # [Mohamed Yasser Mohamed | 24100631] Per-model CM, OvR ROC-AUC & >=20 error analysis
 │   └── predict.py                           # [Mohamed Yasser Mohamed | 24100631] Inference CLI/function with latency & model size
 ├── experiments/                             # [Shahd Emad Eldeen Mossad | 24100568] Experiment tracking logs, curves & evaluations
 │   ├── experiment_log.csv                   # [Shahd Emad Eldeen Mossad & Omar Hany Adel] Unified run log with all required columns
@@ -59,12 +65,15 @@ PlantVillage/
 │   ├── tuning_shahd_results.xlsx            # [Shahd Emad Eldeen Mossad | 24100568] Exported Colab tuning workbook
 │   ├── mendeley_class_mapping.json          # [Shahd Emad Eldeen Mossad | 24100568] Mendeley class index mapping
 │   ├── curves/                              # [Shahd Emad Eldeen Mossad | 24100568] Saved LR, batch size & optimizer curves
-│   └── evaluation/                          # [Mohamed Yasser Mohamed | 24100631] Test CM, ROC curves & error analysis
-├── models/                                  # [Omar Hany Adel & Mohamed Yasser Mohamed] Saved weights & class_names.json
+│   └── evaluation/                          # [Mohamed Yasser Mohamed | 24100631] Test CM, ROC curves & error analysis (generated on eval)
+├── models/                                  # [Omar Hany Adel & Mohamed Yasser Mohamed] Final saved model & preprocessing objects
+│   ├── class_names.json                     # Ordered 38-class label mapping
+│   ├── preprocessing_config.json            # Shared image scaling, resize & ImageNet preprocessing config
+│   └── README.md                            # Model artifacts documentation
 ├── app/                                     # [Mohamed Yasser Mohamed | 24100631] Live Streamlit diagnostic web demo
 │   ├── app.py                               # [Mohamed Yasser Mohamed | 24100631] Streamlit UI built on src.predict
 │   └── README.md                            # [Mohamed Yasser Mohamed | 24100631] Demo setup & features
-├── report/                                  # [Omar Hany Adel (Coordinator) & All Team] Technical report, slides & param counts
+├── report/                                  # [Omar Hany Adel (Coordinator) & All Team] Technical report PDF, slides & param counts
 │   ├── README.md                            # [All Team] Report outline & contribution table
 │   └── param_count.md                       # [Nouran Reda Moustafa | 24100658] Hand-computed parameter counts (Models A, B, C)
 └── tests/                                   # Unit tests covering repo integrity, data leakage, models, GradientTape & inference
@@ -78,12 +87,23 @@ PlantVillage/
 
 All logged runs are recorded in [`experiments/experiment_log.csv`](experiments/experiment_log.csv).
 
-### Recorded Colab Experiments (Validation Set)
-- **Hyperparameter Tuning (`notebooks/04_hyperparameter_tuning.ipynb`, Custom CNN 128×128, 25% train subset, 5 epochs, seed 42)**:
-  - **Learning Rate (`{0.001, 0.0003, 0.0001}`, Adam, batch size 64)**: `lr=0.001` achieved the best Val Macro-F1 (`0.4288`, Val Acc `59.90%`) vs `0.0003` (`0.2549`) and `0.0001` (`0.1589`).
-  - **Batch Size (`{32, 64, 128}`, Adam, `lr=0.001`)**: `batch_size=32` achieved the highest Val Macro-F1 (`0.5076`, Val Acc `62.81%`) vs `64` (`0.4135`) and `128` (`0.3088`).
-  - **Optimizer (`{SGD, SGD_Momentum, Adam}`, `lr=0.001`, batch size 32)**: `Adam` (`0.4392` Macro-F1, `59.81%` Acc) decisively outperformed `SGD` (`0.1507`, `36.55%`) and `SGD_Momentum` (`0.0814`, `31.03%`).
-- **Architecture & Regularization Ablations (`notebooks/03_model_architect_experiments.ipynb`, ResNet-50, 224×224, 10 epochs, class weights, seed 42)**:
+### Final Model & Baseline Comparison Table
+| Model / Baseline | Config / Script | Parameters | Validation Accuracy | Validation Loss | 3-Seed & Held-Out Test Metrics |
+|---|---|---:|---:|---:|---|
+| **Majority Baseline (Trivial)** | `src/baselines.py` | 0 | *Run on GPU/local split* | — | Generated via `src.baselines` / `src.evaluate --include-baselines` |
+| **Logistic Regression (32×32 RGB)** | `src/baselines.py` | 116,774 | *Run on GPU/local split* | — | Generated via `src.baselines` / `src.evaluate --include-baselines` |
+| **Model A: Custom 4-Block CNN** | `configs/model_a_custom_cnn.yaml` | 540,934 | *Run via `src.train`* | — | Generated via `src.train --config configs/model_a_custom_cnn.yaml` |
+| **Model B: ResNet-50 (Frozen Base)** | `configs/model_b_transfer.yaml` | 24,656,294 | **97.67%** (seed 42, 10 ep) | **0.0735** | Test CM/ROC generated via `src.evaluate` |
+| **Model C: ResNet-50 (Fine-Tuned, Last 25 Layers)** | `configs/model_c_finetune.yaml` | 24,656,294 | **98.32%** (best **98.96%**, seed 42, 10 ep) | **0.0665** | 3-seed mean ± std & test metrics via `python -m src.train --reproduce` |
+
+### Recorded Colab T4 Hyperparameter Tuning (`notebooks/04_hyperparameter_tuning.ipynb`)
+*Setup: Custom CNN (128×128, `114,662` params), 25% stratified training subset, 5 epochs, seed `42`.*
+- **Learning Rate (`{0.001, 0.0003, 0.0001}`, Adam, batch size 64)**: `lr=0.001` achieved the best Val Macro-F1 (`0.4288`, Val Acc `59.90%`) vs `0.0003` (`0.2549`, `41.31%`) and `0.0001` (`0.1589`, `33.97%`).
+- **Batch Size (`{32, 64, 128}`, Adam, `lr=0.001`)**: `batch_size=32` achieved the highest Val Macro-F1 (`0.5076`, Val Acc `62.81%`) vs `64` (`0.4135`, `54.05%`) and `128` (`0.3088`, `47.85%`).
+- **Optimizer (`{SGD, SGD_Momentum, Adam}`, `lr=0.001`, batch size 32)**: `Adam` (`0.4392` Macro-F1, `59.81%` Acc) decisively outperformed `SGD` (`0.1507`, `36.55%`) and `SGD_Momentum` (`0.0814`, `31.03%`).
+
+### Recorded Colab T4 Architecture & Regularization Ablations (`notebooks/03_model_architect_experiments.ipynb`)
+*Setup: ResNet-50, 224×224 RGB, 10 epochs, Adam, balanced class weights, seed `42`.*
 
 | Run ID | Model Configuration | Parameters | Train Acc | Val Loss | Val Acc | Best Val Acc |
 |---|---|---:|---:|---:|---:|---:|
@@ -94,14 +114,14 @@ All logged runs are recorded in [`experiments/experiment_log.csv`](experiments/e
 | `B_units_1024` | Model B Width Ablation (`dense_units=1024`) | 25,724,838 | 96.00% | 0.1051 | 96.93% | 97.70% |
 | `C_finetuned` | **Model C (Last 25 layers unfrozen, BN frozen, lr=5e-5)** | 24,656,294 | **99.58%** | **0.0665** | **98.32%** | **98.96%** |
 
-To produce the full 3-seed final model metrics and held-out test-set comparison (including Majority & Logistic Regression baselines), run the pipeline commands below on a GPU machine or Google Colab.
+Controlled augmentation and class-weight ablations are defined in [`configs/ablation_no_augmentation.yaml`](configs/ablation_no_augmentation.yaml) and [`configs/ablation_no_class_weights.yaml`](configs/ablation_no_class_weights.yaml) and executed via `python -m src.run_experiments --suite ablations`.
 
 ---
 
 ## 4. Setup Instructions
 
 ### Prerequisites
-- Python 3.10 or 3.11 (compatible with TensorFlow `2.14–2.16`)
+- Python `3.11` (matching pinned dependencies in [`requirements.txt`](requirements.txt))
 - Pip package manager
 
 ### 1. Clone & Navigate to Repository
@@ -123,23 +143,33 @@ python3 -m venv venv
 source venv/bin/activate
 ```
 
-### 3. Install Pinned Dependencies
+### 3. Install Exact Pinned Dependencies
 ```bash
 pip install -r requirements.txt
 ```
 
 ---
 
-## 5. Step-by-Step Run Instructions
+## 5. Step-by-Step Run Instructions & Reproducibility
+
+### Reproducibility Guarantees
+- **Pinned package versions:** All dependencies in [`requirements.txt`](requirements.txt) are strictly pinned with `==`.
+- **Fixed random seeds:** `src/train.py` locks `PYTHONHASHSEED`, Python `random`, `numpy`, and `tensorflow` random seeds (`42` by default; `[42, 123, 999]` for 3-seed runs), alongside hash-grouped leak-free splits (`split_dataset`, `verify_no_leakage`).
+- **One command to reproduce the final model's 3-seed training and held-out test metrics:**
+```bash
+python -m src.train --reproduce
+```
+*(After downloading the dataset once via `python data/download_data.py --source kaggle` or `--source tfds`. For an instant CPU pipeline dry-run on synthetic data, pass `--smoke-test --epochs 2`. To evaluate an already-saved final model alongside baselines, run `python -m src.evaluate --model models/plant_disease_model.keras --include-baselines`.)*
 
 ### Step 1: Download or Generate Dataset
 Generate a quick local smoke-test dataset (all 38 classes) for immediate pipeline verification:
 ```bash
 python data/download_data.py --source smoke-test
 ```
-Or download the full PlantVillage dataset from Kaggle:
+Or download the full PlantVillage dataset from Kaggle or TFDS:
 ```bash
 python data/download_data.py --source kaggle
+# or: python data/download_data.py --source tfds
 ```
 
 ### Step 2: Exploratory Data Analysis
@@ -167,8 +197,8 @@ Run the automated tuning and 4-ablation experiment suite:
 python -m src.run_experiments --suite all
 ```
 
-### Step 4: One-Command Held-Out Test Evaluation & Error Analysis
-Evaluate the final model alongside both baselines once on the unseen test set (`confusion_matrix.png`, `roc_curves.png`, `classification_report.csv`, `misclassified_images.csv`, `error_analysis_samples.png`):
+### Step 4: Held-Out Test Evaluation & Per-Model Error Analysis
+Evaluate the final model (and optionally baselines plus Model A/B checkpoints) once on the unseen test set to generate `confusion_matrix.png`, `roc_curves.png`, `classification_report.csv`, `misclassified_images.csv`, and `error_analysis_samples.png` (`>= 20` samples) for each model:
 ```bash
 python -m src.evaluate --model models/plant_disease_model.keras --include-baselines
 ```
@@ -191,20 +221,30 @@ python -m unittest discover -s tests -v
 
 ---
 
-## 6. Team Ownership & Workflow
+## 6. Work Plan & Team Ownership
+
+### Suggested 6-Week Delivery Plan (Weeks 9–14)
+1. **Proposal (Week 9):** Problem, dataset, metric, roles *(Checkpoint 1: Topic settled)*
+2. **Data & Baselines (Week 10):** EDA, clean splits, leakage checks, two baselines *(Checkpoint 2: Baselines ready)*
+3. **Modelling (Weeks 11–12):** Model A (Custom CNN), Model B (Frozen ResNet-50), Model C (Fine-Tuned ResNet-50), parameter counts, `tf.GradientTape` *(Checkpoint 3: Models training)*
+4. **Experiments (Week 13):** Hyperparameter tuning, 4+ ablations, multi-seed runs, error analysis *(Checkpoint 4: Results frozen)*
+5. **Delivery (Week 14):** Final repo integration, Streamlit demo, IEEE report & slides, individual defense *(Final discussion)*
+
+### Team Ownership Table
 
 | Role | Member | University ID | Work Package Owner | Deliverables (Code & Files) | Neural-Network Contribution |
 | :--- | :--- | :---: | :--- | :--- | :--- |
-| **1. Tech Lead** | Omar Hany Adel | 24100597 | Problem formulation, repository structure, integration, code review, final model selection | Project skeleton, `README.md`, `configs/`, `src/train.py`, `notebooks/02_results.ipynb`, `.github/workflows/ci.yml` | Trains final Model C across 3 seeds (`42, 123, 999`) & owns the final results table |
+| **1. Tech Lead** | Omar Hany Adel | 24100597 | Problem formulation, repository structure, integration, code review, final model selection | Project skeleton, `README.md`, `requirements.txt`, `configs/`, `src/train.py`, `notebooks/02_results.ipynb`, `.github/workflows/ci.yml` | Trains final Model C across 3 seeds (`42, 123, 999`) & owns the final results table |
 | **2. Data Engineer** | Adham Mohamed Waheed | 24100500 | Data loading, cleaning, deduplication, splitting, scaling, encoding, imbalance handling, augmentation | `data/`, `src/data.py` (with `verify_no_leakage`), `configs/ablation_no_*.yaml`, `tests/test_repo_and_data.py` | Runs imbalance (class weights) and augmentation ablations |
 | **3. Baseline & Analysis Engineer** | Khaled Mohamed Ahmed | 24100541 | Exploratory data analysis and both baselines (Majority-class & Logistic Regression) | `notebooks/01_eda.ipynb`, `src/baselines.py`, `configs/model_a_custom_cnn.yaml` | Trains Model A (Custom CNN) and compares it with both baselines |
 | **4. Model Architect** | Nouran Reda Moustafa | 24100658 | Architecture design, hand parameter counts, regularization | `src/models.py`, `report/param_count.md`, `notebooks/03_model_architect_experiments.ipynb`, `configs/model_b_*.yaml`, `configs/ablation_no_dropout.yaml` | Runs architecture width & regularization ablations (Models B & C), writes `tf.GradientTape` step |
 | **5. Experimentation Engineer** | Shahd Emad Eldeen Mossad | 24100568 | Hyperparameter tuning and experiment tracking | `src/run_experiments.py`, `experiments/`, `experiments/curves/`, `notebooks/04_hyperparameter_tuning.ipynb` | Runs learning-rate, batch-size, and optimizer studies |
-| **6. Evaluation & Deployment Engineer** | Mohamed Yasser Mohamed | 24100631 | Test-set evaluation, error analysis, inference pipeline, demo app | `src/evaluate.py`, `src/predict.py`, `app/app.py`, `models/README.md`, `tests/test_models_and_pipeline.py` | Produces confusion matrix, OvR ROC-AUC curves, and `>= 20` failure-case error analysis |
+| **6. Evaluation & Deployment Engineer** | Mohamed Yasser Mohamed | 24100631 | Test-set evaluation, error analysis, inference pipeline, demo app | `src/evaluate.py`, `src/predict.py`, `app/app.py`, `models/README.md`, `tests/test_models_and_pipeline.py` | Produces confusion matrix, OvR ROC-AUC curves, and `>= 20` failure-case error analysis for every model |
 
 ---
 
 ## 7. Citation & Dataset License
-- **Dataset**: Hughes, D., & Salathé, M. (2015). *An open access repository of images on plant health to enable the development of mobile disease diagnostics.* arXiv:1511.08060.
-- **License**: Creative Commons Zero (CC0 1.0 Universal) — Public Domain Dedication.
-- **Pretrained Weights**: ResNet-50 and VGG16 ImageNet weights provided via `tf.keras.applications`.
+- **Dataset:** Hughes, D., & Salathé, M. (2015). *An open access repository of images on plant health to enable the development of mobile disease diagnostics.* [arXiv:1511.08060](https://arxiv.org/abs/1511.08060).
+- **Dataset Mirrors:** [Kaggle](https://www.kaggle.com/datasets/emmarex/plantdisease) · [TensorFlow Datasets](https://www.tensorflow.org/datasets/catalog/plant_village) · [Mendeley](https://data.mendeley.com/datasets/tywbtsjrjv/1).
+- **License:** Creative Commons Zero (CC0 1.0 Universal) — Public Domain Dedication.
+- **Pretrained Weights:** ResNet-50 and VGG16 ImageNet weights provided via `tf.keras.applications`.

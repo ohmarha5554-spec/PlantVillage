@@ -9,12 +9,17 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Tuple, Union
 
 import numpy as np
 from PIL import Image
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
 
 from src.data import preprocess_pil_image
 import src.models  # noqa: F401 - ensures custom ImageNetPreprocessLayer is registered
@@ -26,21 +31,30 @@ class PlantDiseasePredictor:
     def __init__(
         self,
         model_path: Union[str, Path] = "models/plant_disease_model.keras",
-        class_names_path: Union[str, Path] = "models/class_names.json"
+        class_names_path: Union[str, Path] = "models/class_names.json",
+        preprocessing_config_path: Union[str, Path] = "models/preprocessing_config.json",
     ):
         self.model_path = Path(model_path)
         self.class_names_path = Path(class_names_path)
+        self.preprocessing_config_path = Path(preprocessing_config_path)
         self.model = None
         self.class_names: List[str] = []
         self.target_size: Tuple[int, int] = (224, 224)
         self._load()
 
     def _load(self) -> None:
-        """Loads the serialized Keras model and class names mapping."""
+        """Loads the serialized Keras model, preprocessing metadata, and class names mapping."""
         if not self.model_path.exists():
             raise FileNotFoundError(f"Model file not found at {self.model_path}")
         if not self.class_names_path.exists():
             raise FileNotFoundError(f"Class names mapping not found at {self.class_names_path}")
+
+        if self.preprocessing_config_path.exists():
+            with open(self.preprocessing_config_path, "r", encoding="utf-8") as f:
+                prep_cfg = json.load(f)
+            img_size = prep_cfg.get("image_size")
+            if isinstance(img_size, list) and len(img_size) == 2:
+                self.target_size = (int(img_size[0]), int(img_size[1]))
 
         import tensorflow as tf
 

@@ -56,6 +56,71 @@ class TestBaselinesAndErrorCategories(unittest.TestCase):
             "Cross-Crop Visual Confusion",
         )
 
+    def test_baselines_and_per_model_evaluation_end_to_end(self):
+        import json
+        from PIL import Image
+        from src.baselines import run_baselines
+        from src.data import save_processed_splits, scan_and_catalog_dataset, split_dataset
+        from src.evaluate import evaluate_test_set
+        from src.train import _build_arg_parser
+
+        args = _build_arg_parser().parse_args(["--reproduce"])
+        self.assertTrue(args.reproduce)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            raw_dir = tmp_path / "raw"
+            proc_dir = tmp_path / "processed"
+            eval_dir = tmp_path / "evaluation"
+            rng = np.random.default_rng(99)
+
+            classes = ["Apple___Apple_scab", "Apple___healthy", "Tomato___Late_blight"]
+            for cls_idx, cls_name in enumerate(classes):
+                cls_dir = raw_dir / cls_name
+                cls_dir.mkdir(parents=True)
+                for i in range(14):
+                    arr = np.full((32, 32, 3), 40 + cls_idx * 70, dtype=np.uint8)
+                    arr = np.clip(arr.astype(np.int16) + rng.integers(-15, 16, (32, 32, 3)), 0, 255).astype(np.uint8)
+                    Image.fromarray(arr).save(cls_dir / f"leaf_{i}.png")
+
+            df = scan_and_catalog_dataset(raw_dir)
+            train_df, val_df, test_df = split_dataset(df, random_state=42)
+            save_processed_splits(train_df, val_df, test_df, out_dir=proc_dir)
+
+            names_file = tmp_path / "class_names.json"
+            names_file.write_text(json.dumps(classes), encoding="utf-8")
+
+            baseline_csv = tmp_path / "baseline_comparison.csv"
+            base_df = run_baselines(
+                train_csv=proc_dir / "train.csv",
+                eval_csv=proc_dir / "val.csv",
+                output_csv=baseline_csv,
+                pixel_size=16,
+                max_iter=50,
+            )
+            self.assertEqual(len(base_df), 2)
+            self.assertTrue(baseline_csv.is_file())
+
+            eval_test_df = test_df.copy()
+            # Ensure >= 12 samples for grid test and verify all per-model artifacts
+            res = evaluate_test_set(
+                model_path=None,
+                test_csv=str(proc_dir / "test.csv"),
+                train_csv=str(proc_dir / "train.csv"),
+                class_names_path=str(names_file),
+                output_dir=str(eval_dir),
+                baselines_only=True,
+            )
+            self.assertIn("macro_f1", res)
+            self.assertTrue((eval_dir / "test_model_comparison.csv").is_file())
+            for slug in ("majority_baseline_trivial", "logistic_regression_32x32_pixels"):
+                sub = eval_dir / slug
+                self.assertTrue((sub / "confusion_matrix.png").is_file(), f"Missing CM for {slug}")
+                self.assertTrue((sub / "roc_curves.png").is_file(), f"Missing ROC for {slug}")
+                self.assertTrue((sub / "misclassified_images.csv").is_file(), f"Missing CSV for {slug}")
+                self.assertTrue((sub / "error_analysis_samples.png").is_file(), f"Missing grid for {slug}")
+                self.assertTrue((sub / "test_metrics.json").is_file(), f"Missing metrics JSON for {slug}")
+
 
 @unittest.skipUnless(HAS_TF and HAS_SKLEARN and HAS_PANDAS, "TensorFlow stack required")
 class TestKerasModelsAndGradientTape(unittest.TestCase):
@@ -112,6 +177,56 @@ class TestKerasModelsAndGradientTape(unittest.TestCase):
             self.assertIn(out["predicted_class"], ["Apple___Black_rot", "Apple___healthy", "Tomato___healthy"])
             self.assertEqual(len(out["top_k"]), 3)
             self.assertGreater(out["model_size_mb"], 0.0)
+
+    def test_keras_generators_and_evaluate_test_set(self):
+        import json
+        from PIL import Image
+        from src.data import get_data_generators, save_processed_splits, scan_and_catalog_dataset, split_dataset
+        from src.evaluate import evaluate_test_set
+        from src.models import build_custom_cnn
+
+        classes = ["Apple___Black_rot", "Apple___healthy", "Tomato___healthy"]
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            raw_dir = tmp_path / "raw"
+            proc_dir = tmp_path / "processed"
+            eval_dir = tmp_path / "evaluation"
+            rng = np.random.default_rng(11)
+            for cls_name in classes:
+                cls_dir = raw_dir / cls_name
+                cls_dir.mkdir(parents=True)
+                for i in range(10):
+                    Image.fromarray(rng.integers(0, 255, (64, 64, 3), dtype=np.uint8)).save(cls_dir / f"img_{i}.png")
+
+            df = scan_and_catalog_dataset(raw_dir)
+            train_df, val_df, test_df = split_dataset(df, random_state=42)
+            save_processed_splits(train_df, val_df, test_df, out_dir=proc_dir)
+
+            train_gen, val_gen, test_gen = get_data_generators(
+                train_df, val_df, test_df, target_size=(64, 64), batch_size=4, augment=True, seed=42
+            )
+            model = build_custom_cnn(input_shape=(64, 64, 3), num_classes=3, filters=(8,), dense_units=16)
+            model.compile(optimizer="adam", loss="categorical_crossentropy", metrics=["accuracy"])
+            model.fit(train_gen, validation_data=val_gen, epochs=1, verbose=0)
+
+            model_file = tmp_path / "cnn.keras"
+            names_file = tmp_path / "class_names.json"
+            model.save(str(model_file))
+            names_file.write_text(json.dumps(classes), encoding="utf-8")
+
+            res = evaluate_test_set(
+                model_path=str(model_file),
+                test_csv=str(proc_dir / "test.csv"),
+                train_csv=str(proc_dir / "train.csv"),
+                class_names_path=str(names_file),
+                output_dir=str(eval_dir),
+                batch_size=4,
+                include_baselines=True,
+            )
+            self.assertIn("macro_f1", res)
+            self.assertTrue((eval_dir / "confusion_matrix.png").is_file())
+            self.assertTrue((eval_dir / "roc_curves.png").is_file())
+            self.assertTrue((eval_dir / "test_model_comparison.csv").is_file())
 
 
 if __name__ == "__main__":

@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
+import sys
 import time
 from collections import Counter
 from pathlib import Path
@@ -31,7 +33,11 @@ from sklearn.metrics import (
 )
 from sklearn.preprocessing import label_binarize
 
-from src.data import resolve_path_column
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from src.data import DataFrameImageSequence, resolve_path_column
 import src.models  # noqa: F401 - ensures ImageNetPreprocessLayer registration
 
 
@@ -188,7 +194,18 @@ def perform_error_analysis(
             "is_misclassified": True,
         })
 
-    error_df = pd.DataFrame(error_records)
+    error_columns = [
+        "sample_index",
+        "filepath",
+        "true_class",
+        "predicted_class",
+        "predicted_confidence",
+        "true_class_prob",
+        "prob_margin",
+        "failure_category",
+        "is_misclassified",
+    ]
+    error_df = pd.DataFrame(error_records, columns=error_columns)
     if not error_df.empty:
         error_df = error_df.sort_values("prob_margin", ascending=False).reset_index(drop=True)
 
@@ -290,77 +307,44 @@ def perform_error_analysis(
     return summary
 
 
-def evaluate_test_set(
-    model_path: str,
-    test_csv: str = "data/processed/test.csv",
-    class_names_path: str = "models/class_names.json",
-    output_dir: str = "experiments/evaluation",
-    batch_size: int = 32,
-    target_size: Optional[Tuple[int, int]] = None,
-    include_baselines: bool = False,
-    train_csv: str = "data/processed/train.csv",
+def _slugify(name: str) -> str:
+    """Normalizes a model display label into a safe filesystem folder name."""
+    slug = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
+    return slug or "model"
+
+
+def evaluate_model_predictions(
+    y_true: np.ndarray,
+    y_pred_probs: np.ndarray,
+    eval_df: pd.DataFrame,
+    class_names: List[str],
+    out_dir: Path,
+    model_label: str = "Model",
+    avg_infer_ms: float = 0.0,
+    model_size_mb: float = 0.0,
 ) -> Dict[str, Any]:
-    """Evaluates the final model (and optionally baselines) once on the unseen test set."""
-    import tensorflow as tf
-    from tensorflow.keras.preprocessing.image import ImageDataGenerator
-
-    out_dir = Path(output_dir)
+    """
+    Computes metrics, per-class report, confusion matrix, OvR ROC curves, and >=20-sample
+    failure-case analysis for any model's probability predictions.
+    """
     out_dir.mkdir(parents=True, exist_ok=True)
-
-    test_df = pd.read_csv(test_csv)
-    path_col = resolve_path_column(test_df)
-    with open(class_names_path, "r", encoding="utf-8") as f:
-        class_names = json.load(f)
-
     num_classes = len(class_names)
-    print(f"Loading test set ({len(test_df)} samples, {num_classes} classes)...")
-
-    model_file = Path(model_path)
-    print(f"Loading model from {model_file}...")
-    model = tf.keras.models.load_model(str(model_file))
-
-    inferred_size = target_size
-    if inferred_size is None and len(model.input_shape) >= 3 and model.input_shape[1] and model.input_shape[2]:
-        inferred_size = (int(model.input_shape[1]), int(model.input_shape[2]))
-    inferred_size = inferred_size or (224, 224)
-
-    test_datagen = ImageDataGenerator(rescale=1.0 / 255.0)
-    test_gen = test_datagen.flow_from_dataframe(
-        dataframe=test_df,
-        x_col=path_col,
-        y_col="label",
-        classes=class_names,
-        target_size=inferred_size,
-        batch_size=batch_size,
-        class_mode="categorical",
-        shuffle=False,
-    )
-
-    print("Computing predictions on held-out test set...")
-    start_time = time.perf_counter()
-    y_pred_probs = model.predict(test_gen, verbose=1)
-    total_infer_ms = (time.perf_counter() - start_time) * 1000.0
-    avg_infer_ms = total_infer_ms / max(len(test_df), 1)
-    model_size_mb = model_file.stat().st_size / (1024 * 1024)
-
     y_pred = np.argmax(y_pred_probs, axis=1)
-    y_true = np.asarray(test_gen.classes)
 
     macro_f1 = float(f1_score(y_true, y_pred, average="macro", zero_division=0))
     acc = float(accuracy_score(y_true, y_pred))
     macro_precision = float(precision_score(y_true, y_pred, average="macro", zero_division=0))
     macro_recall = float(recall_score(y_true, y_pred, average="macro", zero_division=0))
 
-    print("\n================ TEST SET METRICS ================")
+    print(f"\n================ TEST SET METRICS [{model_label}] ================")
     print(f"Macro-F1 Score (Primary): {macro_f1:.4f}")
     print(f"Macro-Recall:             {macro_recall:.4f}")
     print(f"Macro-Precision:          {macro_precision:.4f}")
     print(f"Overall Accuracy:         {acc:.4f}")
     print(f"Avg Inference / Sample:   {avg_infer_ms:.2f} ms")
     print(f"Model Size on Disk:       {model_size_mb:.2f} MB")
-    print("===================================================\n")
+    print("=================================================================\n")
 
-    # Per-class classification report
     clf_report = classification_report(
         y_true,
         y_pred,
@@ -371,18 +355,18 @@ def evaluate_test_set(
     )
     pd.DataFrame(clf_report).transpose().to_csv(out_dir / "classification_report.csv")
 
-    # Confusion Matrix
     cm = confusion_matrix(y_true, y_pred, labels=list(range(num_classes)))
-    plt.figure(figsize=(18, 14))
+    fig_size = (18, 14) if num_classes > 12 else (9, 7)
+    plt.figure(figsize=fig_size)
     sns.heatmap(
         cm,
-        annot=False,
+        annot=num_classes <= 12,
         cmap="Blues",
         fmt="d",
         xticklabels=class_names,
         yticklabels=class_names,
     )
-    plt.title("Confusion Matrix - Held-Out Test Set", fontsize=16, fontweight="bold")
+    plt.title(f"Confusion Matrix ({model_label}) - Held-Out Test Set", fontsize=14, fontweight="bold")
     plt.xlabel("Predicted Class", fontsize=12)
     plt.ylabel("True Class", fontsize=12)
     plt.xticks(rotation=90, fontsize=8)
@@ -393,7 +377,6 @@ def evaluate_test_set(
     plt.close()
     print(f"Saved confusion matrix to {cm_path}")
 
-    # ROC Curves (One-vs-Rest + Macro/Micro AUC)
     roc_summary = plot_roc_curves(
         y_true,
         y_pred_probs,
@@ -402,22 +385,10 @@ def evaluate_test_set(
         scores_csv_path=out_dir / "roc_auc_scores.csv",
     )
 
-    # Error Analysis on >= 20 worst-predicted samples
-    error_summary = perform_error_analysis(test_df, y_true, y_pred, y_pred_probs, class_names, out_dir)
-
-    # Optional test-set baseline comparison
-    if include_baselines and Path(train_csv).is_file():
-        from src.baselines import run_baselines
-
-        run_baselines(
-            train_csv=Path(train_csv),
-            eval_csv=Path(test_csv),
-            output_csv=out_dir / "test_model_comparison.csv",
-            model_path=model_file,
-            split_label="Test",
-        )
+    error_summary = perform_error_analysis(eval_df, y_true, y_pred, y_pred_probs, class_names, out_dir)
 
     metrics_payload = {
+        "model": model_label,
         "macro_f1": macro_f1,
         "accuracy": acc,
         "macro_recall": macro_recall,
@@ -434,6 +405,158 @@ def evaluate_test_set(
     return metrics_payload
 
 
+def _predict_keras_checkpoint(
+    model_file: Path,
+    test_df: pd.DataFrame,
+    class_names: List[str],
+    batch_size: int = 32,
+    target_size: Optional[Tuple[int, int]] = None,
+) -> Tuple[np.ndarray, np.ndarray, float, float]:
+    """Loads a saved .keras model and computes test probabilities, latency, and file size."""
+    import tensorflow as tf
+
+    print(f"Loading model from {model_file}...")
+    model = tf.keras.models.load_model(str(model_file))
+
+    inferred_size = target_size
+    if inferred_size is None and len(model.input_shape) >= 3 and model.input_shape[1] and model.input_shape[2]:
+        inferred_size = (int(model.input_shape[1]), int(model.input_shape[2]))
+    inferred_size = inferred_size or (224, 224)
+
+    test_seq = DataFrameImageSequence(
+        dataframe=test_df,
+        classes=class_names,
+        target_size=inferred_size,
+        batch_size=batch_size,
+        shuffle=False,
+        augment=False,
+    )
+
+    print("Computing predictions on held-out test set...")
+    start_time = time.perf_counter()
+    y_pred_probs = model.predict(test_seq, verbose=1)
+    total_infer_ms = (time.perf_counter() - start_time) * 1000.0
+    avg_infer_ms = total_infer_ms / max(len(test_df), 1)
+    model_size_mb = model_file.stat().st_size / (1024 * 1024)
+    return np.asarray(test_seq.classes), y_pred_probs, avg_infer_ms, model_size_mb
+
+
+def evaluate_test_set(
+    model_path: Optional[str] = "models/plant_disease_model.keras",
+    test_csv: str = "data/processed/test.csv",
+    class_names_path: str = "models/class_names.json",
+    output_dir: str = "experiments/evaluation",
+    batch_size: int = 32,
+    target_size: Optional[Tuple[int, int]] = None,
+    include_baselines: bool = False,
+    train_csv: str = "data/processed/train.csv",
+    extra_models: Optional[Dict[str, str]] = None,
+    baselines_only: bool = False,
+) -> Dict[str, Any]:
+    """
+    Evaluates the final model (plus optional baselines and comparison models) once on
+    the unseen test set, producing confusion matrix, ROC, and error analysis per model.
+    """
+    out_dir = Path(output_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    test_df = pd.read_csv(test_csv)
+    resolve_path_column(test_df)
+    with open(class_names_path, "r", encoding="utf-8") as f:
+        class_names = json.load(f)
+
+    num_classes = len(class_names)
+    print(f"Loading test set ({len(test_df)} samples, {num_classes} classes)...")
+
+    comparison_rows: List[Dict[str, Any]] = []
+    primary_payload: Dict[str, Any] = {}
+
+    if not baselines_only and model_path:
+        model_file = Path(model_path)
+        y_true, y_pred_probs, avg_infer_ms, model_size_mb = _predict_keras_checkpoint(
+            model_file=model_file,
+            test_df=test_df,
+            class_names=class_names,
+            batch_size=batch_size,
+            target_size=target_size,
+        )
+        primary_payload = evaluate_model_predictions(
+            y_true=y_true,
+            y_pred_probs=y_pred_probs,
+            eval_df=test_df,
+            class_names=class_names,
+            out_dir=out_dir,
+            model_label=model_file.stem,
+            avg_infer_ms=avg_infer_ms,
+            model_size_mb=model_size_mb,
+        )
+        comparison_rows.append({k: v for k, v in primary_payload.items() if k != "error_analysis"})
+
+    if extra_models:
+        for label, extra_path in extra_models.items():
+            extra_file = Path(extra_path)
+            if not extra_file.is_file():
+                print(f"Skipping missing comparison model '{label}': {extra_file}")
+                continue
+            y_t, probs, infer_ms, size_mb = _predict_keras_checkpoint(
+                model_file=extra_file,
+                test_df=test_df,
+                class_names=class_names,
+                batch_size=batch_size,
+                target_size=target_size,
+            )
+            res = evaluate_model_predictions(
+                y_true=y_t,
+                y_pred_probs=probs,
+                eval_df=test_df,
+                class_names=class_names,
+                out_dir=out_dir / _slugify(label),
+                model_label=label,
+                avg_infer_ms=infer_ms,
+                model_size_mb=size_mb,
+            )
+            comparison_rows.append({k: v for k, v in res.items() if k != "error_analysis"})
+
+    if (include_baselines or baselines_only) and Path(train_csv).is_file():
+        from src.baselines import fit_and_predict_baselines
+
+        train_df = pd.read_csv(train_csv)
+        y_true_base, baseline_probs, _ = fit_and_predict_baselines(
+            train_df=train_df,
+            eval_df=test_df,
+            class_names=class_names,
+        )
+        for base_label, base_probs in baseline_probs.items():
+            base_res = evaluate_model_predictions(
+                y_true=y_true_base,
+                y_pred_probs=base_probs,
+                eval_df=test_df,
+                class_names=class_names,
+                out_dir=out_dir / _slugify(base_label),
+                model_label=base_label,
+            )
+            comparison_rows.append({k: v for k, v in base_res.items() if k != "error_analysis"})
+
+    if comparison_rows:
+        comp_df = pd.DataFrame(comparison_rows)
+        comp_df.to_csv(out_dir / "test_model_comparison.csv", index=False)
+        print(f"Saved multi-model test comparison to {out_dir / 'test_model_comparison.csv'}")
+
+    return primary_payload or (comparison_rows[0] if comparison_rows else {})
+
+
+def _parse_compare_models(items: Optional[List[str]]) -> Dict[str, str]:
+    parsed: Dict[str, str] = {}
+    for item in items or []:
+        if "=" in item:
+            label, path = item.split("=", 1)
+            parsed[label.strip()] = path.strip()
+        else:
+            p = Path(item)
+            parsed[p.stem] = item
+    return parsed
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="PlantVillage Test-Set Evaluation Script")
     parser.add_argument("--model", type=str, default="models/plant_disease_model.keras", help="Path to trained model")
@@ -443,6 +566,13 @@ def main() -> None:
     parser.add_argument("--output-dir", type=str, default="experiments/evaluation", help="Directory for eval reports")
     parser.add_argument("--batch-size", type=int, default=32, help="Evaluation batch size")
     parser.add_argument("--include-baselines", action="store_true", help="Also evaluate baselines on test set")
+    parser.add_argument("--baselines-only", action="store_true", help="Evaluate only the non-neural baselines on test set")
+    parser.add_argument(
+        "--compare-models",
+        nargs="*",
+        default=None,
+        help="Optional additional checkpoints as label=path (e.g. model_a=models/model_a.keras)",
+    )
     args = parser.parse_args()
 
     evaluate_test_set(
@@ -453,6 +583,8 @@ def main() -> None:
         batch_size=args.batch_size,
         include_baselines=args.include_baselines,
         train_csv=args.train_csv,
+        extra_models=_parse_compare_models(args.compare_models),
+        baselines_only=args.baselines_only,
     )
 
 

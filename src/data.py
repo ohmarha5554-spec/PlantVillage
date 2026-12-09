@@ -10,13 +10,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from collections import defaultdict
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Set, Tuple, Union
 
 import numpy as np
 import pandas as pd
-from PIL import Image
+from PIL import Image, ImageEnhance
 from sklearn.model_selection import train_test_split
 from sklearn.utils.class_weight import compute_class_weight
 
@@ -445,8 +446,201 @@ def preprocess_pil_image(
 
 
 # =====================================================================
-# 4. Keras ImageDataGenerator Pipeline
+# 4. Cross-Version Batch Sequence / Data Generator Pipeline
 # =====================================================================
+
+try:
+    import tensorflow as _tf_seq_mod
+    _SequenceBase = _tf_seq_mod.keras.utils.Sequence
+    _IS_KERAS_SEQUENCE = True
+except Exception:
+    _SequenceBase = object
+    _IS_KERAS_SEQUENCE = False
+
+
+def _augment_pil_image(
+    img: Image.Image,
+    rng: np.random.Generator,
+    brightness_range: Optional[Tuple[float, float]] = None,
+) -> Image.Image:
+    """Applies deterministic-seeded training-only geometric and photometric augmentations."""
+    if rng.random() < 0.5:
+        img = img.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+    if rng.random() < 0.5:
+        img = img.transpose(Image.Transpose.FLIP_TOP_BOTTOM)
+
+    angle = float(rng.uniform(-20.0, 20.0))
+    if abs(angle) > 0.5:
+        img = img.rotate(angle, resample=Image.Resampling.BILINEAR)
+
+    width, height = img.size
+    zoom = float(rng.uniform(0.85, 1.0))
+    if zoom < 0.99:
+        crop_w = max(1, int(round(width * zoom)))
+        crop_h = max(1, int(round(height * zoom)))
+        max_dx = max(0, width - crop_w)
+        max_dy = max(0, height - crop_h)
+        left = int(rng.integers(0, max_dx + 1)) if max_dx > 0 else 0
+        top = int(rng.integers(0, max_dy + 1)) if max_dy > 0 else 0
+        img = img.crop((left, top, left + crop_w, top + crop_h)).resize(
+            (width, height), Image.Resampling.BILINEAR
+        )
+
+    if brightness_range is not None and len(brightness_range) == 2:
+        low, high = float(brightness_range[0]), float(brightness_range[1])
+        factor = float(rng.uniform(min(low, high), max(low, high)))
+        img = ImageEnhance.Brightness(img).enhance(factor)
+
+    return img
+
+
+class DataFrameImageSequence(_SequenceBase):  # type: ignore[misc]
+    """
+    Keras 2 & Keras 3 compatible batch sequence loading images directly from a split DataFrame.
+    Supports training-only augmentation, deterministic shuffling, one-hot labels, and both
+    Keras Sequence indexing (`seq[i]`, `for x, y in seq`) and iterator stepping (`next(seq)`).
+    """
+
+    def __init__(
+        self,
+        dataframe: pd.DataFrame,
+        classes: List[str],
+        target_size: Tuple[int, int] = (224, 224),
+        batch_size: int = 32,
+        shuffle: bool = False,
+        augment: bool = False,
+        brightness_range: Optional[Tuple[float, float]] = None,
+        seed: int = 42,
+        **kwargs: Any,
+    ) -> None:
+        if _IS_KERAS_SEQUENCE:
+            super().__init__(**kwargs)
+
+        if dataframe.empty:
+            raise ValueError("DataFrameImageSequence received an empty DataFrame.")
+
+        self.dataframe = dataframe.reset_index(drop=True)
+        self.path_col = resolve_path_column(self.dataframe)
+        self.classes_list = list(classes)
+        self.class_indices: Dict[str, int] = {cls: idx for idx, cls in enumerate(self.classes_list)}
+        self.num_classes = len(self.classes_list)
+
+        mapped = self.dataframe["label"].astype(str).map(self.class_indices)
+        if mapped.isna().any():
+            unknown = sorted(self.dataframe.loc[mapped.isna(), "label"].astype(str).unique())
+            raise ValueError(f"Unknown labels in split DataFrame: {unknown}")
+
+        self.classes = mapped.to_numpy(dtype=np.int64)
+        self.filepaths = self.dataframe[self.path_col].astype(str).tolist()
+        self.target_size = (int(target_size[0]), int(target_size[1]))
+        self.batch_size = int(batch_size)
+        self.samples = len(self.filepaths)
+        self.shuffle = bool(shuffle)
+        self.augment = bool(augment)
+        self.brightness_range = brightness_range
+        self.seed = int(seed)
+        self._rng = np.random.default_rng(self.seed)
+        self._indices = np.arange(self.samples, dtype=np.int64)
+        self._cursor = 0
+        self.reset()
+
+    def __len__(self) -> int:
+        return max(1, math.ceil(self.samples / self.batch_size))
+
+    def _shuffle_indices(self) -> None:
+        self._indices = np.arange(self.samples, dtype=np.int64)
+        if self.shuffle:
+            self._rng.shuffle(self._indices)
+
+    def reset(self) -> None:
+        """Resets batch iteration cursor and refreshes permutation."""
+        self._cursor = 0
+        self._rng = np.random.default_rng(self.seed)
+        self._shuffle_indices()
+
+    def on_epoch_end(self) -> None:
+        """Shuffles dataset indices at epoch boundaries when shuffle=True."""
+        if self.shuffle:
+            self._rng.shuffle(self._indices)
+
+    def __getitem__(self, idx: int) -> Tuple[np.ndarray, np.ndarray]:
+        if idx < 0 or idx >= len(self):
+            raise IndexError(f"Batch index {idx} out of range for {len(self)} batches.")
+        start = idx * self.batch_size
+        end = min(start + self.batch_size, self.samples)
+        batch_idx = self._indices[start:end]
+
+        h, w = self.target_size
+        x_batch = np.empty((len(batch_idx), h, w, 3), dtype=np.float32)
+        y_batch = np.zeros((len(batch_idx), self.num_classes), dtype=np.float32)
+
+        for out_pos, sample_idx in enumerate(batch_idx):
+            with Image.open(self.filepaths[sample_idx]) as img:
+                rgb = img.convert("RGB")
+                if self.augment:
+                    rgb = _augment_pil_image(rgb, self._rng, self.brightness_range)
+                resized = rgb.resize((w, h), Image.Resampling.BILINEAR)
+                x_batch[out_pos] = np.asarray(resized, dtype=np.float32) / 255.0
+            y_batch[out_pos, int(self.classes[sample_idx])] = 1.0
+
+        return x_batch, y_batch
+
+    def __iter__(self):
+        for batch_i in range(len(self)):
+            yield self[batch_i]
+
+    def __next__(self) -> Tuple[np.ndarray, np.ndarray]:
+        if self._cursor >= len(self):
+            self._cursor = 0
+            self.on_epoch_end()
+        batch = self[self._cursor]
+        self._cursor += 1
+        return batch
+
+
+def create_dataframe_sequences(
+    train_df: pd.DataFrame,
+    val_df: pd.DataFrame,
+    test_df: pd.DataFrame,
+    target_size: Tuple[int, int] = (224, 224),
+    batch_size: int = 32,
+    augment: bool = True,
+    brightness_range: Optional[Tuple[float, float]] = None,
+    seed: int = 42,
+) -> Tuple[DataFrameImageSequence, DataFrameImageSequence, DataFrameImageSequence]:
+    """Creates train, validation, and test DataFrameImageSequence objects without TensorFlow dependency."""
+    classes = sorted(train_df["label"].astype(str).unique().tolist())
+
+    train_seq = DataFrameImageSequence(
+        dataframe=train_df,
+        classes=classes,
+        target_size=target_size,
+        batch_size=batch_size,
+        shuffle=True,
+        augment=augment,
+        brightness_range=brightness_range,
+        seed=seed,
+    )
+    val_seq = DataFrameImageSequence(
+        dataframe=val_df,
+        classes=classes,
+        target_size=target_size,
+        batch_size=batch_size,
+        shuffle=False,
+        augment=False,
+        seed=seed,
+    )
+    test_seq = DataFrameImageSequence(
+        dataframe=test_df,
+        classes=classes,
+        target_size=target_size,
+        batch_size=batch_size,
+        shuffle=False,
+        augment=False,
+        seed=seed,
+    )
+    return train_seq, val_seq, test_seq
+
 
 def get_data_generators(
     train_df: pd.DataFrame,
@@ -456,73 +650,23 @@ def get_data_generators(
     batch_size: int = 32,
     augment: bool = True,
     brightness_range: Optional[Tuple[float, float]] = None,
-    seed: int = 42
+    seed: int = 42,
 ):
     """
-    Creates Keras DataFrameIterators with training-only data augmentation
-    and deterministic [0, 1] pixel rescaling on validation and test splits.
+    Creates Keras-compatible DataFrameImageSequence generators with training-only
+    augmentation and deterministic [0, 1] pixel rescaling on validation and test splits.
     """
-    tf = _require_tensorflow()
-    ImageDataGenerator = tf.keras.preprocessing.image.ImageDataGenerator
-
-    filepath_col = resolve_path_column(train_df)
-    classes = sorted(train_df["label"].astype(str).unique().tolist())
-
-    if augment:
-        aug_kwargs: Dict[str, Any] = {
-            "rescale": 1.0 / 255.0,
-            "rotation_range": 20,
-            "width_shift_range": 0.1,
-            "height_shift_range": 0.1,
-            "shear_range": 0.1,
-            "zoom_range": 0.15,
-            "horizontal_flip": True,
-            "vertical_flip": True,
-            "fill_mode": "nearest",
-        }
-        if brightness_range is not None:
-            aug_kwargs["brightness_range"] = list(brightness_range)
-        train_datagen = ImageDataGenerator(**aug_kwargs)
-    else:
-        train_datagen = ImageDataGenerator(rescale=1.0 / 255.0)
-
-    val_test_datagen = ImageDataGenerator(rescale=1.0 / 255.0)
-
-    train_generator = train_datagen.flow_from_dataframe(
-        dataframe=train_df,
-        x_col=filepath_col,
-        y_col="label",
-        classes=classes,
+    _require_tensorflow()
+    return create_dataframe_sequences(
+        train_df=train_df,
+        val_df=val_df,
+        test_df=test_df,
         target_size=target_size,
         batch_size=batch_size,
-        class_mode="categorical",
-        shuffle=True,
+        augment=augment,
+        brightness_range=brightness_range,
         seed=seed,
     )
-
-    val_generator = val_test_datagen.flow_from_dataframe(
-        dataframe=val_df,
-        x_col=resolve_path_column(val_df),
-        y_col="label",
-        classes=classes,
-        target_size=target_size,
-        batch_size=batch_size,
-        class_mode="categorical",
-        shuffle=False,
-    )
-
-    test_generator = val_test_datagen.flow_from_dataframe(
-        dataframe=test_df,
-        x_col=resolve_path_column(test_df),
-        y_col="label",
-        classes=classes,
-        target_size=target_size,
-        batch_size=batch_size,
-        class_mode="categorical",
-        shuffle=False,
-    )
-
-    return train_generator, val_generator, test_generator
 
 
 # =====================================================================
@@ -611,3 +755,34 @@ def save_processed_splits(
     with open(out_path / "class_names.json", "w", encoding="utf-8") as f:
         json.dump(class_names, f, indent=2)
     print(f"Splits and class names saved to {out_dir}")
+
+
+def save_preprocessing_config(
+    out_path: Union[str, Path] = "models/preprocessing_config.json",
+    image_size: Tuple[int, int] = (224, 224),
+    num_classes: int = 38,
+    class_names_path: Union[str, Path] = "models/class_names.json",
+    split_ratios: Optional[Dict[str, float]] = None,
+    seed: int = 42,
+) -> Path:
+    """Saves shared preprocessing metadata alongside the trained model artifacts."""
+    dest = Path(out_path)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "image_size": [int(image_size[0]), int(image_size[1])],
+        "num_channels": 3,
+        "color_mode": "RGB",
+        "interpolation": "bilinear",
+        "rescale_factor": 1.0 / 255.0,
+        "pixel_range": [0.0, 1.0],
+        "transfer_model_preprocessing": "ImageNetPreprocessLayer (RGB [0,1] -> BGR [0,255] - [103.939, 116.779, 123.68])",
+        "imagenet_bgr_means": [103.939, 116.779, 123.68],
+        "num_classes": int(num_classes),
+        "class_names_path": str(class_names_path).replace("\\", "/"),
+        "split_ratios": split_ratios or {"train": 0.70, "val": 0.15, "test": 0.15},
+        "deduplication": "dHash_grouped_split",
+        "random_seed": int(seed),
+    }
+    with open(dest, "w", encoding="utf-8") as f:
+        json.dump(payload, f, indent=2)
+    return dest

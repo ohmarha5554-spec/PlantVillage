@@ -8,14 +8,19 @@ baselines, plus comparative validation/test benchmarking against Model A & neura
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence
+from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 import pandas as pd
 from sklearn.metrics import accuracy_score, f1_score, precision_score, recall_score
 
-from src.data import preprocess_pil_image, resolve_path_column
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from src.data import DataFrameImageSequence, preprocess_pil_image, resolve_path_column
 from src.models import MajorityClassBaseline, build_logistic_regression_baseline
 
 
@@ -88,7 +93,6 @@ def _evaluate_keras_model(
         raise FileNotFoundError(f"Model checkpoint not found: {model_path}")
 
     import tensorflow as tf
-    from tensorflow.keras.preprocessing.image import ImageDataGenerator
 
     model = tf.keras.models.load_model(model_path)
     output_classes = model.output_shape[-1]
@@ -99,23 +103,78 @@ def _evaluate_keras_model(
         )
 
     target_size = tuple(model.input_shape[1:3])
-    generator = ImageDataGenerator(rescale=1.0 / 255.0).flow_from_dataframe(
+    eval_seq = DataFrameImageSequence(
         dataframe=eval_df,
-        x_col=eval_path_column,
-        y_col="label",
         classes=class_names,
         target_size=target_size,
         batch_size=32,
-        class_mode="categorical",
         shuffle=False,
+        augment=False,
     )
-    probabilities = model.predict(generator, verbose=1)
+    probabilities = model.predict(eval_seq, verbose=1)
     predictions = np.argmax(probabilities, axis=1)
     if len(predictions) != len(y_true):
         raise RuntimeError(
             f"Model returned {len(predictions)} predictions for {len(y_true)} samples."
         )
     return compute_classification_metrics(y_true, predictions, list(range(len(class_names))))
+
+
+def fit_and_predict_baselines(
+    train_df: pd.DataFrame,
+    eval_df: pd.DataFrame,
+    class_names: Optional[List[str]] = None,
+    pixel_size: int = 32,
+    max_iter: int = 200,
+    random_state: int = 42,
+) -> Tuple[np.ndarray, Dict[str, np.ndarray], List[str]]:
+    """
+    Fits Majority-class and Logistic Regression baselines on train_df and returns
+    (y_eval, {model_name: probability_matrix}, class_names) on eval_df.
+    """
+    if pixel_size < 1:
+        raise ValueError("pixel_size must be at least 1.")
+    if max_iter < 1:
+        raise ValueError("max_iter must be at least 1.")
+
+    train_path_column = resolve_path_column(train_df)
+    eval_path_column = resolve_path_column(eval_df)
+    ordered_classes = list(class_names) if class_names is not None else sorted(train_df["label"].astype(str).unique())
+    class_to_index = {name: index for index, name in enumerate(ordered_classes)}
+
+    train_labels = train_df["label"].astype(str).map(class_to_index)
+    eval_labels = eval_df["label"].astype(str).map(class_to_index)
+    if train_labels.isna().any() or eval_labels.isna().any():
+        unseen = sorted(eval_df.loc[eval_labels.isna(), "label"].astype(str).unique())
+        raise ValueError(f"Split contains labels missing from class mapping: {unseen}")
+    if len(ordered_classes) < 2:
+        raise ValueError("Logistic regression requires at least two training classes.")
+
+    y_train = train_labels.to_numpy(dtype=np.int64)
+    y_eval = eval_labels.to_numpy(dtype=np.int64)
+
+    majority = MajorityClassBaseline(num_classes=len(ordered_classes)).fit(y_train)
+    majority_probs = majority.predict_proba(np.zeros((len(y_eval), 1), dtype=np.float32))
+
+    print(f"Loading {len(train_df)} training images at {pixel_size}x{pixel_size}...")
+    x_train = _pixel_features(train_df, train_path_column, pixel_size)
+    print(f"Loading {len(eval_df)} evaluation images at {pixel_size}x{pixel_size}...")
+    x_eval = _pixel_features(eval_df, eval_path_column, pixel_size)
+
+    logistic = build_logistic_regression_baseline(max_iter=max_iter, random_state=random_state)
+    logistic.fit(x_train, y_train)
+    raw_probs = logistic.predict_proba(x_eval)
+    if raw_probs.shape[1] == len(ordered_classes):
+        logistic_probs = raw_probs
+    else:
+        logistic_probs = np.zeros((len(y_eval), len(ordered_classes)), dtype=np.float32)
+        for col_idx, cls_id in enumerate(logistic.classes_):
+            logistic_probs[:, int(cls_id)] = raw_probs[:, col_idx]
+
+    return y_eval, {
+        "Majority baseline (Trivial)": majority_probs,
+        f"Logistic regression ({pixel_size}x{pixel_size} pixels)": logistic_probs,
+    }, ordered_classes
 
 
 def run_baselines(
@@ -129,51 +188,27 @@ def run_baselines(
     split_label: str = "Validation",
 ) -> pd.DataFrame:
     """Fits majority and pixel-logistic baselines on train_csv and evaluates on eval_csv."""
-    if pixel_size < 1:
-        raise ValueError("pixel_size must be at least 1.")
-    if max_iter < 1:
-        raise ValueError("max_iter must be at least 1.")
-
     train_df = _load_split(train_csv, "Training")
     eval_df = _load_split(eval_csv, split_label)
-    train_path_column = resolve_path_column(train_df)
     eval_path_column = resolve_path_column(eval_df)
 
-    class_names = sorted(train_df["label"].astype(str).unique())
-    class_to_index = {name: index for index, name in enumerate(class_names)}
-    train_labels = train_df["label"].astype(str).map(class_to_index)
-    eval_labels = eval_df["label"].astype(str).map(class_to_index)
-    if eval_labels.isna().any():
-        unseen = sorted(eval_df.loc[eval_labels.isna(), "label"].astype(str).unique())
-        raise ValueError(f"{split_label} split contains labels missing from training: {unseen}")
-    if len(class_names) < 2:
-        raise ValueError("Logistic regression requires at least two training classes.")
-
-    y_train = train_labels.to_numpy(dtype=np.int64)
-    y_eval = eval_labels.to_numpy(dtype=np.int64)
+    y_eval, baseline_probs, class_names = fit_and_predict_baselines(
+        train_df=train_df,
+        eval_df=eval_df,
+        pixel_size=pixel_size,
+        max_iter=max_iter,
+        random_state=random_state,
+    )
     all_labels = list(range(len(class_names)))
     results: List[Dict[str, object]] = []
 
-    majority = MajorityClassBaseline(num_classes=len(class_names)).fit(y_train)
-    majority_predictions = majority.predict(y_eval)
-    results.append({
-        "model": "Majority baseline (Trivial)",
-        "split": split_label.lower(),
-        **compute_classification_metrics(y_eval, majority_predictions, all_labels),
-    })
-
-    print(f"Loading {len(train_df)} training images at {pixel_size}x{pixel_size}...")
-    x_train = _pixel_features(train_df, train_path_column, pixel_size)
-    print(f"Loading {len(eval_df)} {split_label.lower()} images at {pixel_size}x{pixel_size}...")
-    x_eval = _pixel_features(eval_df, eval_path_column, pixel_size)
-
-    logistic = build_logistic_regression_baseline(max_iter=max_iter, random_state=random_state)
-    logistic.fit(x_train, y_train)
-    results.append({
-        "model": f"Logistic regression ({pixel_size}x{pixel_size} pixels)",
-        "split": split_label.lower(),
-        **compute_classification_metrics(y_eval, logistic.predict(x_eval), all_labels),
-    })
+    for model_label, probs in baseline_probs.items():
+        preds = np.argmax(probs, axis=1)
+        results.append({
+            "model": model_label,
+            "split": split_label.lower(),
+            **compute_classification_metrics(y_eval, preds, all_labels),
+        })
 
     if model_path is not None:
         results.append({

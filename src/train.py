@@ -13,6 +13,10 @@ import argparse
 import copy
 import csv
 import json
+import os
+import random
+import shutil
+import sys
 import time
 from datetime import date
 from pathlib import Path
@@ -23,9 +27,14 @@ import numpy as np
 import yaml
 from sklearn.metrics import f1_score
 
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
 from src.data import (
     calculate_class_weights,
     get_data_generators,
+    save_preprocessing_config,
     save_processed_splits,
     scan_and_catalog_dataset,
     split_dataset,
@@ -33,6 +42,7 @@ from src.data import (
 )
 from src.models import (
     build_custom_cnn,
+    build_mlp_baseline,
     build_transfer_model,
     compute_hand_parameter_counts,
     demonstrate_gradient_tape_training,
@@ -131,14 +141,61 @@ def get_optimizer(name: str, lr: float, momentum: float = 0.9):
     raise ValueError(f"Unknown optimizer: {name}. Choose from adam, sgd, sgd_momentum.")
 
 
+def _merge_config(base: Dict[str, Any], override: Dict[str, Any]) -> Dict[str, Any]:
+    """Deep-merges override dictionary onto base configuration."""
+    merged = copy.deepcopy(base)
+    for key, val in override.items():
+        if isinstance(val, dict) and isinstance(merged.get(key), dict):
+            merged[key] = _merge_config(merged[key], val)
+        else:
+            merged[key] = copy.deepcopy(val)
+    return merged
+
+
+def load_experiment_config(
+    config_path: Path,
+    default_config_path: Path = PROJECT_ROOT / "configs" / "default_config.yaml",
+) -> Dict[str, Any]:
+    """Loads an experiment YAML and deep-merges it onto default_config.yaml."""
+    with open(config_path, "r", encoding="utf-8") as f:
+        override_cfg = yaml.safe_load(f) or {}
+
+    resolved_cfg = Path(config_path).resolve()
+    resolved_default = Path(default_config_path).resolve()
+    if resolved_default.is_file() and resolved_cfg != resolved_default:
+        with open(resolved_default, "r", encoding="utf-8") as f:
+            default_cfg = yaml.safe_load(f) or {}
+        return _merge_config(default_cfg, override_cfg)
+    return override_cfg
+
+
+def set_global_seeds(seed: int) -> None:
+    """Pins Python, NumPy, and TensorFlow random seeds for reproducibility."""
+    os.environ["PYTHONHASHSEED"] = str(seed)
+    random.seed(seed)
+    np.random.seed(seed)
+    try:
+        import tensorflow as tf
+        tf.keras.utils.set_random_seed(seed)
+    except Exception:
+        pass
+
+
 def build_model_from_config(config: Dict[str, Any], img_size: tuple, num_classes: int):
-    """Constructs Model A, B, or C according to the experiment configuration."""
+    """Constructs Baseline MLP, Model A, B, or C according to the experiment configuration."""
     model_cfg = config.get("model", {})
     arch = model_cfg.get("architecture", "custom_cnn").lower()
     dropout = float(model_cfg.get("dropout_rate", 0.5))
     dense_units = int(model_cfg.get("dense_units", 512))
     input_shape = (int(img_size[0]), int(img_size[1]), 3)
 
+    if arch == "baseline_mlp":
+        return build_mlp_baseline(
+            input_shape=input_shape,
+            num_classes=num_classes,
+            hidden_units=dense_units,
+            dropout_rate=dropout,
+        )
     if arch == "custom_cnn":
         return build_custom_cnn(
             input_shape=input_shape,
@@ -155,6 +212,9 @@ def build_model_from_config(config: Dict[str, Any], img_size: tuple, num_classes
     if arch in ("resnet50", "vgg16"):
         freeze = bool(model_cfg.get("freeze_base", True))
         unfreeze_n = int(model_cfg.get("unfreeze_last_n_layers", 0))
+        resolved_name = None
+        if arch == "resnet50":
+            resolved_name = "model_b" if freeze else "model_c"
         return build_transfer_model(
             base_name=arch,
             input_shape=input_shape,
@@ -163,6 +223,7 @@ def build_model_from_config(config: Dict[str, Any], img_size: tuple, num_classes
             unfreeze_last_n_layers=unfreeze_n,
             dropout_rate=dropout,
             dense_units=dense_units,
+            model_name=resolved_name,
         )
     raise ValueError(f"Unknown architecture: {arch}")
 
@@ -173,6 +234,7 @@ def train_single_run(
     author: str = "Omar Hany Adel",
     run_id: Optional[str] = None,
     notes: str = "",
+    final_model_override: Optional[Path] = None,
 ) -> Dict[str, Any]:
     """Executes one complete training run with leakage check, logging, and curve saving."""
     import tensorflow as tf
@@ -183,8 +245,7 @@ def train_single_run(
         ReduceLROnPlateau,
     )
 
-    tf.keras.utils.set_random_seed(seed)
-    np.random.seed(seed)
+    set_global_seeds(seed)
 
     data_cfg = config.get("data", {})
     train_cfg = config.get("training", {})
@@ -193,18 +254,25 @@ def train_single_run(
 
     raw_dir = data_cfg.get("raw_dir", "data/raw/plantvillage")
     processed_dir = data_cfg.get("processed_dir", "data/processed")
+    dedup_cfg = data_cfg.get("deduplication", {})
+    skip_exact_dups = bool(dedup_cfg.get("enable", True))
     print(f"\n--- Starting Training [Seed {seed}] ---")
 
-    df = scan_and_catalog_dataset(raw_dir)
+    df = scan_and_catalog_dataset(raw_dir, skip_corrupted=True, skip_exact_duplicates=skip_exact_dups)
     if df.empty:
         raise RuntimeError(f"No image data found in {raw_dir}. Run data/download_data.py first.")
 
     splits_cfg = data_cfg.get("splits", {})
+    split_ratios = {
+        "train": float(splits_cfg.get("train", 0.70)),
+        "val": float(splits_cfg.get("val", 0.15)),
+        "test": float(splits_cfg.get("test", 0.15)),
+    }
     train_df, val_df, test_df = split_dataset(
         df,
-        train_ratio=float(splits_cfg.get("train", 0.70)),
-        val_ratio=float(splits_cfg.get("val", 0.15)),
-        test_ratio=float(splits_cfg.get("test", 0.15)),
+        train_ratio=split_ratios["train"],
+        val_ratio=split_ratios["val"],
+        test_ratio=split_ratios["test"],
         random_state=seed,
     )
     leakage_report = verify_no_leakage(train_df, val_df, test_df)
@@ -242,6 +310,15 @@ def train_single_run(
         json.dump(class_names, f, indent=2)
 
     num_classes = len(class_names)
+    save_preprocessing_config(
+        out_path=class_names_path.parent / "preprocessing_config.json",
+        image_size=img_size,
+        num_classes=num_classes,
+        class_names_path=class_names_path,
+        split_ratios=split_ratios,
+        seed=seed,
+    )
+
     model = build_model_from_config(config, img_size, num_classes)
 
     param_info = compute_hand_parameter_counts(model)
@@ -258,6 +335,7 @@ def train_single_run(
     if bool(train_cfg.get("use_gradient_tape", True)):
         print("\nDemonstrating manual tf.GradientTape training steps...")
         sample_x, sample_y = next(train_gen)
+        train_gen.reset()
         tape_opt = get_optimizer(opt_name, lr, momentum)
         loss_fn = tf.keras.losses.CategoricalCrossentropy()
         tape_res = demonstrate_gradient_tape_training(
@@ -312,13 +390,14 @@ def train_single_run(
     )
     training_time_sec = round(time.perf_counter() - start_time, 2)
 
-    final_model_path = Path(output_cfg.get("final_model_path", "models/plant_disease_model.keras"))
+    final_model_path = final_model_override or Path(output_cfg.get("final_model_path", "models/plant_disease_model.keras"))
     final_model_path.parent.mkdir(parents=True, exist_ok=True)
     model.save(str(final_model_path))
 
     curves_dir = Path(output_cfg.get("curves_dir", "experiments/curves"))
     plot_and_save_curves(history.history, curves_dir, f"{exp_name}_seed{seed}")
 
+    val_gen.reset()
     val_res = model.evaluate(val_gen, verbose=0)
     val_gen.reset()
     val_probs = model.predict(val_gen, verbose=0)
@@ -369,6 +448,7 @@ def train_single_run(
     return {
         "run_id": effective_run_id,
         "seed": seed,
+        "model_path": str(final_model_path),
         "parameters": param_info["total_params"],
         "training_time_sec": training_time_sec,
         "train_loss": train_loss,
@@ -409,10 +489,21 @@ def _apply_cli_overrides(config: Dict[str, Any], args: argparse.Namespace) -> Di
     return cfg
 
 
-def main() -> None:
+def _build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="PlantVillage Training Script")
     parser.add_argument("--config", type=str, default="configs/default_config.yaml", help="Path to YAML config file")
     parser.add_argument("--multi-seed", action="store_true", help="Run across 3 seeds (mean +/- std)")
+    parser.add_argument("--evaluate", action="store_true", help="Run held-out test-set evaluation after training")
+    parser.add_argument(
+        "--reproduce",
+        action="store_true",
+        help="Single reproducibility command: trains Model C across 3 seeds and evaluates on held-out test set",
+    )
+    parser.add_argument(
+        "--smoke-test",
+        action="store_true",
+        help="Generate synthetic smoke-test data if raw_dir is empty (useful for dry-run verification)",
+    )
     parser.add_argument("--seed", type=int, default=None, help="Override random seed")
     parser.add_argument("--learning-rate", type=float, default=None, help="Override learning rate")
     parser.add_argument("--batch-size", type=int, default=None, help="Override batch size")
@@ -426,25 +517,78 @@ def main() -> None:
     parser.add_argument("--author", type=str, default="Omar Hany Adel", help="Author logged to experiment_log.csv")
     parser.add_argument("--run-id", type=str, default=None, help="Optional run ID for experiment_log.csv")
     parser.add_argument("--notes", type=str, default="", help="Optional notes for experiment_log.csv")
+    return parser
+
+
+def main() -> None:
+    parser = _build_arg_parser()
     args = parser.parse_args()
 
-    with open(args.config, "r", encoding="utf-8") as f:
-        base_config = yaml.safe_load(f)
+    if args.reproduce:
+        if args.config == "configs/default_config.yaml":
+            args.config = "configs/model_c_finetune.yaml"
+        args.multi_seed = True
+        args.evaluate = True
+
+    base_config = load_experiment_config(Path(args.config))
     config = _apply_cli_overrides(base_config, args)
+
+    raw_dir = Path(config.get("data", {}).get("raw_dir", "data/raw/plantvillage"))
+    if (not raw_dir.exists() or not any(raw_dir.iterdir())) and args.smoke_test:
+        from data.download_data import create_smoke_test_dataset
+        create_smoke_test_dataset(raw_dir, samples_per_class=10)
+
+    output_cfg = config.get("output", {})
+    final_model_path = Path(output_cfg.get("final_model_path", "models/plant_disease_model.keras"))
 
     if args.multi_seed:
         seeds = config.get("seeds", [42, 123, 999])
-        accuracies: List[float] = []
-        losses: List[float] = []
-        macro_f1s: List[float] = []
+        exp_name = config.get("experiment_name", "experiment")
+        run_results: List[Dict[str, Any]] = []
         for s in seeds:
-            res = train_single_run(config, seed=s, author=args.author, notes=args.notes)
-            accuracies.append(res["val_accuracy"])
-            losses.append(res["val_loss"])
-            macro_f1s.append(res["val_macro_f1"])
+            seed_model_path = final_model_path.parent / f"{exp_name}_seed{s}.keras"
+            res = train_single_run(
+                config,
+                seed=s,
+                author=args.author,
+                notes=args.notes,
+                final_model_override=seed_model_path,
+            )
+            run_results.append(res)
+
+        best_run = max(run_results, key=lambda r: (r["val_macro_f1"], -r["val_loss"]))
+        best_model_file = Path(best_run["model_path"])
+        if best_model_file.exists():
+            shutil.copy2(best_model_file, final_model_path)
+            print(f"Selected best seed ({best_run['seed']}) checkpoint -> {final_model_path}")
+
+        accuracies = [r["val_accuracy"] for r in run_results]
+        losses = [r["val_loss"] for r in run_results]
+        macro_f1s = [r["val_macro_f1"] for r in run_results]
+
+        summary_payload = {
+            "experiment_name": exp_name,
+            "seeds": list(seeds),
+            "best_seed": best_run["seed"],
+            "final_model_path": str(final_model_path),
+            "val_accuracy_mean": float(np.mean(accuracies)),
+            "val_accuracy_std": float(np.std(accuracies)),
+            "val_macro_f1_mean": float(np.mean(macro_f1s)),
+            "val_macro_f1_std": float(np.std(macro_f1s)),
+            "val_loss_mean": float(np.mean(losses)),
+            "val_loss_std": float(np.std(losses)),
+            "runs": [
+                {k: v for k, v in r.items() if k not in ("history", "model")}
+                for r in run_results
+            ],
+        }
+        summary_path = Path("experiments") / f"{exp_name}_multiseed_summary.json"
+        summary_path.parent.mkdir(parents=True, exist_ok=True)
+        with open(summary_path, "w", encoding="utf-8") as f:
+            json.dump(summary_payload, f, indent=2)
 
         print("\n================ MULTI-SEED SUMMARY ================")
-        print(f"Seeds: {seeds}")
+        print(f"Seeds: {seeds} | Best seed: {best_run['seed']}")
         print(f"Validation Accuracy: {np.mean(accuracies):.4f} ± {np.std(accuracies):.4f}")
         print(f"Validation Macro-F1: {np.mean(macro_f1s):.4f} ± {np.std(macro_f1s):.4f}")
         print(f"Validation Loss:     {np.mean(losses):.4f} ± {np.std(losses):.4f}")
@@ -457,6 +601,20 @@ def main() -> None:
             author=args.author,
             run_id=args.run_id,
             notes=args.notes,
+        )
+
+    if args.evaluate:
+        from src.evaluate import evaluate_test_set
+
+        processed_dir = Path(config.get("data", {}).get("processed_dir", "data/processed"))
+        evaluate_test_set(
+            model_path=str(final_model_path),
+            test_csv=str(processed_dir / "test.csv"),
+            train_csv=str(processed_dir / "train.csv"),
+            class_names_path=str(output_cfg.get("class_names_path", "models/class_names.json")),
+            output_dir=str(output_cfg.get("eval_dir", "experiments/evaluation")),
+            batch_size=int(config.get("training", {}).get("batch_size", 32)),
+            include_baselines=True,
         )
 
 

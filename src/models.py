@@ -207,7 +207,8 @@ def build_transfer_model(
     unfreeze_last_n_layers: int = 0,
     dropout_rate: float = 0.5,
     dense_units: int = 512,
-    input_scale: float = 255.0
+    input_scale: float = 255.0,
+    model_name: Optional[str] = None,
 ):
     """
     Model B & Model C: ImageNet-pretrained ResNet-50 or VGG16 transfer-learning model.
@@ -262,7 +263,8 @@ def build_transfer_model(
     outputs = layers.Dense(num_classes, activation="softmax", name="predictions")(x)
 
     mode_tag = "frozen" if freeze_base else "finetuned"
-    return keras.Model(inputs=inputs, outputs=outputs, name=f"{application}_{mode_tag}")
+    resolved_name = model_name or f"{application}_{mode_tag}"
+    return keras.Model(inputs=inputs, outputs=outputs, name=resolved_name)
 
 
 def build_model_b(
@@ -284,8 +286,8 @@ def build_model_b(
         dropout_rate=dropout_rate,
         dense_units=dense_units,
         input_scale=input_scale,
+        model_name="model_b",
     )
-    model._name = "model_b"
     model.compile(
         optimizer=tf.keras.optimizers.Adam(learning_rate),
         loss="categorical_crossentropy",
@@ -314,8 +316,8 @@ def build_model_c(
         dropout_rate=dropout_rate,
         dense_units=dense_units,
         input_scale=input_scale,
+        model_name="model_c",
     )
-    model._name = "model_c"
     model.compile(
         optimizer=tf.keras.optimizers.Adam(learning_rate),
         loss="categorical_crossentropy",
@@ -330,19 +332,35 @@ def build_model_c(
 
 def _layer_output_shape(layer) -> Any:
     """Safely retrieves layer output shape across Keras 2 and Keras 3."""
-    if hasattr(layer, "output_shape"):
-        return layer.output_shape
-    if hasattr(layer, "output") and hasattr(layer.output, "shape"):
-        return tuple(layer.output.shape)
+    try:
+        if hasattr(layer, "output_shape"):
+            return layer.output_shape
+    except Exception:
+        pass
+    try:
+        out = layer.output
+        if hasattr(out, "shape"):
+            return tuple(out.shape)
+    except Exception:
+        pass
+    if hasattr(layer, "batch_shape"):
+        return tuple(layer.batch_shape)
     return None
 
 
 def _layer_input_shape(layer) -> Any:
     """Safely retrieves layer input shape across Keras 2 and Keras 3."""
-    if hasattr(layer, "input_shape"):
-        return layer.input_shape
-    if hasattr(layer, "input") and hasattr(layer.input, "shape"):
-        return tuple(layer.input.shape)
+    try:
+        if hasattr(layer, "input_shape"):
+            return layer.input_shape
+    except Exception:
+        pass
+    try:
+        inp = layer.input
+        if hasattr(inp, "shape"):
+            return tuple(inp.shape)
+    except Exception:
+        pass
     return None
 
 
@@ -358,9 +376,8 @@ def _analytical_layer_params(layer) -> Tuple[Optional[int], str]:
     tf = _require_tensorflow()
     layers = tf.keras.layers
 
-    in_shape = _layer_input_shape(layer)
-
     if isinstance(layer, layers.Dense):
+        in_shape = _layer_input_shape(layer)
         in_features = int(in_shape[-1])
         bias_term = 1 if layer.use_bias else 0
         units = int(layer.units)
@@ -369,6 +386,7 @@ def _analytical_layer_params(layer) -> Tuple[Optional[int], str]:
         return count, formula
 
     if isinstance(layer, layers.Conv2D):
+        in_shape = _layer_input_shape(layer)
         c_in = int(in_shape[-1])
         kh, kw = int(layer.kernel_size[0]), int(layer.kernel_size[1])
         filters = int(layer.filters)
@@ -378,6 +396,7 @@ def _analytical_layer_params(layer) -> Tuple[Optional[int], str]:
         return count, formula
 
     if isinstance(layer, layers.BatchNormalization):
+        in_shape = _layer_input_shape(layer)
         channels = int(in_shape[-1])
         factor = (1 if layer.scale else 0) + (1 if layer.center else 0) + 2
         count = factor * channels
@@ -396,7 +415,6 @@ def compute_hand_parameter_counts(model) -> Dict[str, Any]:
     Computes layer-by-layer analytical parameter counts using standard formulas
     and compares every layer against Keras layer.count_params() / model.summary().
     """
-    tf = _require_tensorflow()
     total_params = 0
     trainable_params = 0
     non_trainable_params = 0
@@ -406,8 +424,8 @@ def compute_hand_parameter_counts(model) -> Dict[str, Any]:
 
     for layer in model.layers:
         keras_total = int(layer.count_params())
-        layer_trainable = sum(int(tf.size(w)) for w in layer.trainable_weights)
-        layer_non_trainable = sum(int(tf.size(w)) for w in layer.non_trainable_weights)
+        layer_trainable = sum(int(np.prod(w.shape)) for w in layer.trainable_weights)
+        layer_non_trainable = sum(int(np.prod(w.shape)) for w in layer.non_trainable_weights)
         hand_count, formula = _analytical_layer_params(layer)
 
         matches = (hand_count == keras_total) if hand_count is not None else True

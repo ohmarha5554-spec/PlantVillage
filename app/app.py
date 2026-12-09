@@ -187,7 +187,7 @@ def main() -> None:
         if uploaded_file is not None:
             st.session_state["use_sample_leaf"] = False
             active_image = Image.open(uploaded_file)
-            st.image(active_image, caption="Uploaded Leaf Specimen", use_column_width=True)
+            st.image(active_image, caption="Uploaded Leaf Specimen", use_container_width=True)
         else:
             st.info("👆 Upload an image or click below to test with a synthetic sample leaf image.")
             if st.button("Use Sample Leaf Image"):
@@ -198,7 +198,7 @@ def main() -> None:
                 sample_arr[:, :, 1] = 160
                 sample_arr[50:120, 50:120, 0] = 180
                 active_image = Image.fromarray(sample_arr)
-                st.image(active_image, caption="Generated Sample Leaf", use_column_width=True)
+                st.image(active_image, caption="Generated Sample Leaf", use_container_width=True)
 
     with col2:
         st.subheader("2. Disease Diagnosis & Screening")

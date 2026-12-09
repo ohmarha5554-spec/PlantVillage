@@ -98,6 +98,29 @@ def download_kaggle(dest_dir: Path) -> None:
         print(f"Kaggle download failed with code {e.returncode}.", file=sys.stderr)
 
 
+def download_tfds(dest_dir: Path) -> None:
+    """Downloads PlantVillage via TensorFlow Datasets (TFDS) and exports class folders."""
+    try:
+        import tensorflow_datasets as tfds
+    except ImportError as exc:
+        raise ImportError(
+            "tensorflow_datasets is required for --source tfds. Install via: pip install tensorflow-datasets"
+        ) from exc
+
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    ds, info = tfds.load("plant_village", split="train", with_info=True, as_supervised=True)
+    names = info.features["label"].names
+    for name in names:
+        (dest_dir / name).mkdir(parents=True, exist_ok=True)
+
+    counts: dict[str, int] = {}
+    for img, label in tfds.as_numpy(ds):
+        cls_name = names[int(label)]
+        counts[cls_name] = counts.get(cls_name, 0) + 1
+        Image.fromarray(img).save(dest_dir / cls_name / f"{counts[cls_name]:05d}.jpg", quality=95)
+    print(f"Exported {sum(counts.values())} TFDS images across {len(counts)} classes to {dest_dir}")
+
+
 def verify_dataset(dest_dir: Path) -> bool:
     """Scans and verifies readability of images in the raw directory."""
     print(f"Verifying dataset in: {dest_dir}")
@@ -132,9 +155,9 @@ def main() -> None:
     parser.add_argument("--dest", type=str, default="data/raw/plantvillage", help="Destination path for raw images")
     parser.add_argument(
         "--source",
-        choices=["kaggle", "smoke-test", "verify"],
+        choices=["kaggle", "tfds", "smoke-test", "verify"],
         default="smoke-test",
-        help="Data source mode: kaggle, smoke-test, or verify",
+        help="Data source mode: kaggle, tfds, smoke-test, or verify",
     )
     parser.add_argument("--samples-per-class", type=int, default=10, help="Samples per class for smoke-test")
 
@@ -143,6 +166,9 @@ def main() -> None:
 
     if args.source == "kaggle":
         download_kaggle(dest_path)
+        verify_dataset(dest_path)
+    elif args.source == "tfds":
+        download_tfds(dest_path)
         verify_dataset(dest_path)
     elif args.source == "smoke-test":
         create_smoke_test_dataset(dest_path, samples_per_class=args.samples_per_class)

@@ -1,0 +1,19 @@
+{
+  "image_size": [224, 224],
+  "num_channels": 3,
+  "color_mode": "RGB",
+  "interpolation": "bilinear",
+  "rescale_factor": 0.00392156862745098,
+  "pixel_range": [0.0, 1.0],
+  "transfer_model_preprocessing": "ImageNetPreprocessLayer (RGB [0,1] -> BGR [0,255] - [103.939, 116.779, 123.68])",
+  "imagenet_bgr_means": [103.939, 116.779, 123.68],
+  "num_classes": 38,
+  "class_names_path": "models/class_names.json",
+  "split_ratios": {
+    "train": 0.7,
+    "val": 0.15,
+    "test": 0.15
+  },
+  "deduplication": "dHash_grouped_split",
+  "random_seed": 42
+}

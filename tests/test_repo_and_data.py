@@ -53,6 +53,7 @@ class TestRepositoryIntegrity(unittest.TestCase):
             "experiments/curves/optimizer_accuracy.png",
             "experiments/curves/optimizer_loss.png",
             "models/class_names.json",
+            "models/preprocessing_config.json",
             "notebooks/01_eda.ipynb",
             "notebooks/02_results.ipynb",
             "notebooks/03_model_architect_experiments.ipynb",
@@ -61,6 +62,37 @@ class TestRepositoryIntegrity(unittest.TestCase):
         ]
         for rel in required:
             self.assertTrue((REPO_ROOT / rel).exists(), f"Missing required file: {rel}")
+
+    def test_requirements_pinned_exact_versions(self):
+        req_path = REPO_ROOT / "requirements.txt"
+        lines = [
+            raw.split("#", 1)[0].strip()
+            for raw in req_path.read_text(encoding="utf-8").splitlines()
+            if raw.split("#", 1)[0].strip()
+        ]
+        self.assertGreaterEqual(len(lines), 15)
+        for line in lines:
+            self.assertIn("==", line, f"Dependency is not pinned with '==': {line}")
+
+    def test_preprocessing_config_valid(self):
+        cfg = json.loads((REPO_ROOT / "models" / "preprocessing_config.json").read_text(encoding="utf-8"))
+        self.assertEqual(cfg["image_size"], [224, 224])
+        self.assertEqual(cfg["num_classes"], 38)
+        self.assertAlmostEqual(sum(cfg["split_ratios"].values()), 1.0, places=5)
+
+    def test_notebooks_import_from_src(self):
+        for nb_path in sorted((REPO_ROOT / "notebooks").glob("*.ipynb")):
+            nb = json.loads(nb_path.read_text(encoding="utf-8"))
+            all_code = "\n".join(
+                "".join(c.get("source", []))
+                for c in nb["cells"]
+                if c.get("cell_type") == "code"
+            )
+            self.assertRegex(
+                all_code,
+                r"(from\s+src\.|import\s+src\.)",
+                f"Notebook {nb_path.name} must import modular code from src/",
+            )
 
     def test_no_duplicate_root_artifacts(self):
         removed = [
@@ -194,6 +226,38 @@ class TestDataPipelineAndLeakage(unittest.TestCase):
             self.assertEqual(sample_tensor.shape, (1, 224, 224, 3))
             self.assertGreaterEqual(float(sample_tensor.min()), 0.0)
             self.assertLessEqual(float(sample_tensor.max()), 1.0)
+
+    def test_dataframe_sequence_and_config_merge(self):
+        from src.data import create_dataframe_sequences, scan_and_catalog_dataset, split_dataset
+        from src.train import load_experiment_config
+
+        merged = load_experiment_config(REPO_ROOT / "configs" / "model_c_finetune.yaml")
+        self.assertEqual(merged["seeds"], [42, 123, 999])
+        self.assertEqual(merged["model"]["architecture"], "resnet50")
+        self.assertFalse(merged["model"]["freeze_base"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            rng = np.random.default_rng(7)
+            for cls_name in ("Apple___Apple_scab", "Apple___healthy", "Tomato___healthy"):
+                cls_dir = root / cls_name
+                cls_dir.mkdir(parents=True)
+                for i in range(8):
+                    Image.fromarray(rng.integers(0, 255, (32, 32, 3), dtype=np.uint8)).save(cls_dir / f"s_{i}.png")
+
+            df = scan_and_catalog_dataset(root)
+            train_df, val_df, test_df = split_dataset(df, random_state=42)
+            train_seq, val_seq, test_seq = create_dataframe_sequences(
+                train_df, val_df, test_df, target_size=(64, 64), batch_size=4, augment=True, seed=42
+            )
+            bx, by = next(train_seq)
+            self.assertEqual(bx.shape[1:], (64, 64, 3))
+            self.assertEqual(by.shape[1:], (3,))
+            self.assertGreaterEqual(float(bx.min()), 0.0)
+            self.assertLessEqual(float(bx.max()), 1.0)
+            train_seq.reset()
+            self.assertEqual(len(val_seq.classes), len(val_df))
+            self.assertEqual(len(test_seq.classes), len(test_df))
 
 
 if __name__ == "__main__":

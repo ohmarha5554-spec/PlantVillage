@@ -2,7 +2,13 @@
 **Coordinator & Integration:** Omar Hany Adel (`24100597`) — *Role 1: Tech Lead*  
 *(Each team member writes and presents the report section for their own work package.)*
 
-This folder stores the final academic report (`PDF`, 8–10 pages IEEE format), hand-computed parameter sheet ([`param_count.md`](param_count.md)), and presentation slides.
+This folder stores the final academic report (`PDF`, 8–10 pages IEEE format), presentation slides, and hand-computed parameter verification ([`param_count.md`](param_count.md)).
+
+## Expected Deliverables in `report/`
+- `param_count.md`: Hand-computed layer-by-layer parameter counts for Models A, B, and C verified against `model.summary()`.
+- `AIE231_PlantVillage_Report.pdf`: Final 8–10 page IEEE technical report (Week 14 submission).
+- `AIE231_PlantVillage_Slides.pdf` (or `.pptx`): Final team presentation slides for the Week 14 defense.
+*(Note: The original Week 9 proposal PDF `AIE231___Project_Proposal (2) (1).pdf` is preserved at the repository root.)*
 
 ## Report Section Ownership & Contribution Table
 
