@@ -75,7 +75,8 @@ PlantVillage/
 │   └── README.md                            # [Mohamed Yasser Mohamed | 24100631] Demo setup & features
 ├── report/                                  # [Omar Hany Adel (Coordinator) & All Team] Technical report PDF, slides & param counts
 │   ├── README.md                            # [All Team] Report outline & contribution table
-│   └── param_count.md                       # [Nouran Reda Moustafa | 24100658] Hand-computed parameter counts (Models A, B, C)
+│   ├── param_count.md                       # [Nouran Reda Moustafa | 24100658] Hand-computed parameter counts (Models A, B, C)
+│   └── AIE231_PlantVillage_Report.pdf       # [All Team] 9-page IEEE technical report PDF
 └── tests/                                   # Unit tests covering repo integrity, data leakage, models, GradientTape & inference
     ├── test_repo_and_data.py                # [Omar Hany Adel & Adham Mohamed Waheed]
     └── test_models_and_pipeline.py          # [Khaled Mohamed, Nouran Reda & Mohamed Yasser]

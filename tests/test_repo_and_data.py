@@ -58,7 +58,9 @@ class TestRepositoryIntegrity(unittest.TestCase):
             "notebooks/02_results.ipynb",
             "notebooks/03_model_architect_experiments.ipynb",
             "notebooks/04_hyperparameter_tuning.ipynb",
+            "report/README.md",
             "report/param_count.md",
+            "report/AIE231_PlantVillage_Report.pdf",
         ]
         for rel in required:
             self.assertTrue((REPO_ROOT / rel).exists(), f"Missing required file: {rel}")
