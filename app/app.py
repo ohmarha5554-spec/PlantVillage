@@ -4,11 +4,13 @@ Owner: Mohamed Yasser Mohamed (24100631) — Role 6: Evaluation & Deployment Eng
 Work Package: Live interactive Streamlit demo application built on top of src.predict.
 """
 
+import json
 import sys
 import time
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import streamlit as st
 from PIL import Image
 
@@ -71,6 +73,89 @@ def _discover_models() -> list[Path]:
     if not models_dir.exists():
         return []
     return sorted(models_dir.glob("**/*.keras"))
+
+
+def _discover_evaluation_dirs() -> dict[str, Path]:
+    """Finds per-model evaluation artifact directories under experiments/evaluation/."""
+    eval_root = PROJECT_ROOT / "experiments" / "evaluation"
+    if not eval_root.is_dir():
+        return {}
+
+    discovered: dict[str, Path] = {}
+    if (eval_root / "test_metrics.json").is_file():
+        metrics = json.loads((eval_root / "test_metrics.json").read_text(encoding="utf-8"))
+        discovered[metrics.get("model", "Primary Model")] = eval_root
+
+    for sub in sorted(eval_root.iterdir()):
+        if sub.is_dir() and (sub / "test_metrics.json").is_file():
+            metrics = json.loads((sub / "test_metrics.json").read_text(encoding="utf-8"))
+            discovered[metrics.get("model", sub.name)] = sub
+    return discovered
+
+
+def _render_evaluation_tab() -> None:
+    """Renders held-out test metrics, confusion matrix, ROC curves, and error analysis."""
+    eval_root = PROJECT_ROOT / "experiments" / "evaluation"
+    comp_csv = eval_root / "test_model_comparison.csv"
+    eval_dirs = _discover_evaluation_dirs()
+
+    if not eval_dirs and not comp_csv.is_file():
+        st.info(
+            "No held-out test evaluation artifacts found in `experiments/evaluation/` yet. "
+            "Run `python -m src.evaluate --all-models --include-baselines` (or "
+            "`python -m src.evaluate --model models/plant_disease_model.keras --include-baselines`) "
+            "to generate per-model Confusion Matrices, OvR ROC curves, and >= 20-sample error analysis."
+        )
+        return
+
+    if comp_csv.is_file():
+        st.subheader("Multi-Model Held-Out Test Comparison")
+        st.dataframe(pd.read_csv(comp_csv), use_container_width=True)
+
+    if not eval_dirs:
+        return
+
+    selected_label = st.selectbox("Select Evaluated Model", options=list(eval_dirs.keys()))
+    model_eval_dir = eval_dirs[selected_label]
+    metrics_data = json.loads((model_eval_dir / "test_metrics.json").read_text(encoding="utf-8"))
+
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Macro-F1", f"{metrics_data.get('macro_f1', 0.0):.4f}")
+    c2.metric("Accuracy", f"{metrics_data.get('accuracy', 0.0):.4f}")
+    c3.metric("Macro ROC-AUC", f"{metrics_data.get('macro_auc', 0.0):.4f}")
+    c4.metric("Micro ROC-AUC", f"{metrics_data.get('micro_auc', 0.0):.4f}")
+
+    fig_col1, fig_col2 = st.columns(2)
+    cm_path = model_eval_dir / "confusion_matrix.png"
+    roc_path = model_eval_dir / "roc_curves.png"
+    with fig_col1:
+        if cm_path.is_file():
+            st.image(str(cm_path), caption=f"Confusion Matrix — {selected_label}", use_container_width=True)
+    with fig_col2:
+        if roc_path.is_file():
+            st.image(str(roc_path), caption=f"One-vs-Rest ROC Curves — {selected_label}", use_container_width=True)
+
+    grid_path = model_eval_dir / "error_analysis_samples.png"
+    if grid_path.is_file():
+        st.subheader("Failure-Case Error Analysis (>= 20 Inspected Samples)")
+        st.image(str(grid_path), caption=f"Error Analysis Grid — {selected_label}", use_container_width=True)
+
+    err_summary = metrics_data.get("error_analysis", {})
+    top_pair = err_summary.get("most_common_confusion") or {}
+    if top_pair:
+        st.warning(
+            f"**Most Common Confusion:** `{top_pair.get('true_class')}` → "
+            f"`{top_pair.get('predicted_class')}` ({top_pair.get('count')} samples, "
+            f"{top_pair.get('failure_category')})\n\n"
+            f"**Proposed Remediation:** {top_pair.get('proposed_fix')}"
+        )
+
+    pairs_csv = model_eval_dir / "confusion_pairs.csv"
+    if pairs_csv.is_file():
+        pairs_df = pd.read_csv(pairs_csv)
+        if not pairs_df.empty:
+            st.markdown("#### Top Confusion Pairs")
+            st.dataframe(pairs_df.head(10), use_container_width=True)
 
 
 @st.cache_resource
@@ -171,80 +256,86 @@ def main() -> None:
     st.sidebar.markdown("---")
     top_k_sel = st.sidebar.slider("Top Predictions to Show", min_value=3, max_value=10, value=5)
 
-    if mode_status != "Trained Model":
-        st.warning(
-            "Running in **Demonstration Mode** because no trained `.keras` checkpoint was found in `models/`. "
-            "Train a model via `python -m src.train --config configs/model_c_finetune.yaml` to run real neural inference."
-        )
+    tab_screen, tab_eval = st.tabs(["🌿 Live Leaf Screening", "📊 Model Evaluation & Error Analysis"])
 
-    col1, col2 = st.columns([1, 1.2])
-    active_image = None
+    with tab_screen:
+        if mode_status != "Trained Model":
+            st.warning(
+                "Running in **Demonstration Mode** because no trained `.keras` checkpoint was found in `models/`. "
+                "Train a model via `python -m src.train --config configs/model_c_finetune.yaml` to run real neural inference."
+            )
 
-    with col1:
-        st.subheader("1. Upload Leaf Image")
-        uploaded_file = st.file_uploader("Select an RGB leaf photo (.jpg, .jpeg, .png)", type=["jpg", "jpeg", "png"])
+        col1, col2 = st.columns([1, 1.2])
+        active_image = None
 
-        if uploaded_file is not None:
-            st.session_state["use_sample_leaf"] = False
-            active_image = Image.open(uploaded_file)
-            st.image(active_image, caption="Uploaded Leaf Specimen", use_container_width=True)
-        else:
-            st.info("👆 Upload an image or click below to test with a synthetic sample leaf image.")
-            if st.button("Use Sample Leaf Image"):
-                st.session_state["use_sample_leaf"] = True
+        with col1:
+            st.subheader("1. Upload Leaf Image")
+            uploaded_file = st.file_uploader("Select an RGB leaf photo (.jpg, .jpeg, .png)", type=["jpg", "jpeg", "png"])
 
-            if st.session_state.get("use_sample_leaf", False):
-                sample_arr = np.zeros((224, 224, 3), dtype=np.uint8)
-                sample_arr[:, :, 1] = 160
-                sample_arr[50:120, 50:120, 0] = 180
-                active_image = Image.fromarray(sample_arr)
-                st.image(active_image, caption="Generated Sample Leaf", use_container_width=True)
-
-    with col2:
-        st.subheader("2. Disease Diagnosis & Screening")
-        if active_image is not None:
-            with st.spinner("Analyzing leaf pathology through neural network..."):
-                results = predictor.predict(active_image, top_k=top_k_sel)
-
-            crop, condition = parse_class_label(results["predicted_class"])
-            is_healthy = results["is_healthy"]
-
-            st.markdown(f"### **{crop}** — *{condition}*")
-            if is_healthy:
-                st.markdown('<span class="healthy-badge">✔ HEALTHY SPECIMEN</span>', unsafe_allow_html=True)
+            if uploaded_file is not None:
+                st.session_state["use_sample_leaf"] = False
+                active_image = Image.open(uploaded_file)
+                st.image(active_image, caption="Uploaded Leaf Specimen", use_container_width=True)
             else:
-                st.markdown('<span class="diseased-badge">⚠️ DISEASE DETECTED</span>', unsafe_allow_html=True)
+                st.info("👆 Upload an image or click below to test with a synthetic sample leaf image.")
+                if st.button("Use Sample Leaf Image"):
+                    st.session_state["use_sample_leaf"] = True
 
-            st.write("")
-            col_m1, col_m2, col_m3 = st.columns(3)
-            col_m1.metric("Confidence", f"{results['confidence']:.2%}")
-            col_m2.metric("Latency", f"{results['inference_time_ms']} ms")
-            col_m3.metric("Model Footprint", f"{results['model_size_mb']} MB")
+                if st.session_state.get("use_sample_leaf", False):
+                    sample_arr = np.zeros((224, 224, 3), dtype=np.uint8)
+                    sample_arr[:, :, 1] = 160
+                    sample_arr[50:120, 50:120, 0] = 180
+                    active_image = Image.fromarray(sample_arr)
+                    st.image(active_image, caption="Generated Sample Leaf", use_container_width=True)
 
-            st.markdown("---")
-            st.markdown("#### **Top Prediction Probabilities**")
-            for item in results["top_k"]:
-                c_crop, c_cond = parse_class_label(item["class_name"])
-                label_display = f"{c_crop} - {c_cond}"
-                prob = item["confidence"]
-                st.write(f"**{label_display}**: `{prob:.2%}`")
-                st.progress(min(max(float(prob), 0.0), 1.0))
+        with col2:
+            st.subheader("2. Disease Diagnosis & Screening")
+            if active_image is not None:
+                with st.spinner("Analyzing leaf pathology through neural network..."):
+                    results = predictor.predict(active_image, top_k=top_k_sel)
 
-            st.markdown("---")
-            st.markdown("#### **Agronomist Recommendation**")
-            if is_healthy:
-                st.success(
-                    "No pathogen markers identified. Maintain standard hydration, sunlight exposure, "
-                    "and periodic field monitoring."
-                )
+                crop, condition = parse_class_label(results["predicted_class"])
+                is_healthy = results["is_healthy"]
+
+                st.markdown(f"### **{crop}** — *{condition}*")
+                if is_healthy:
+                    st.markdown('<span class="healthy-badge">✔ HEALTHY SPECIMEN</span>', unsafe_allow_html=True)
+                else:
+                    st.markdown('<span class="diseased-badge">⚠️ DISEASE DETECTED</span>', unsafe_allow_html=True)
+
+                st.write("")
+                col_m1, col_m2, col_m3 = st.columns(3)
+                col_m1.metric("Confidence", f"{results['confidence']:.2%}")
+                col_m2.metric("Latency", f"{results['inference_time_ms']} ms")
+                col_m3.metric("Model Footprint", f"{results['model_size_mb']} MB")
+
+                st.markdown("---")
+                st.markdown("#### **Top Prediction Probabilities**")
+                for item in results["top_k"]:
+                    c_crop, c_cond = parse_class_label(item["class_name"])
+                    label_display = f"{c_crop} - {c_cond}"
+                    prob = item["confidence"]
+                    st.write(f"**{label_display}**: `{prob:.2%}`")
+                    st.progress(min(max(float(prob), 0.0), 1.0))
+
+                st.markdown("---")
+                st.markdown("#### **Agronomist Recommendation**")
+                if is_healthy:
+                    st.success(
+                        "No pathogen markers identified. Maintain standard hydration, sunlight exposure, "
+                        "and periodic field monitoring."
+                    )
+                else:
+                    st.warning(
+                        f"Inspection advised for **{condition}** on **{crop}**. Isolate affected foliage "
+                        "and consult certified agricultural extension guidelines (this tool is an educational "
+                        "screening prototype, not an official agronomic certification)."
+                    )
             else:
-                st.warning(
-                    f"Inspection advised for **{condition}** on **{crop}**. Isolate affected foliage "
-                    "and consult certified agricultural extension guidelines (this tool is an educational "
-                    "screening prototype, not an official agronomic certification)."
-                )
-        else:
-            st.write("Awaiting image input...")
+                st.write("Awaiting image input...")
+
+    with tab_eval:
+        _render_evaluation_tab()
 
 
 if __name__ == "__main__":
