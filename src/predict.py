@@ -40,6 +40,7 @@ class PlantDiseasePredictor:
         self.model = None
         self.class_names: List[str] = []
         self.target_size: Tuple[int, int] = (224, 224)
+        self.model_size_mb: float = 0.0
         self._load()
 
     def _load(self) -> None:
@@ -65,6 +66,7 @@ class PlantDiseasePredictor:
 
         with open(self.class_names_path, "r", encoding="utf-8") as f:
             self.class_names = json.load(f)
+        self.model_size_mb = round(self.model_path.stat().st_size / (1024 * 1024), 2)
 
     def preprocess_image(
         self,
@@ -74,6 +76,35 @@ class PlantDiseasePredictor:
         """Applies the shared training preprocessing pipeline to a raw leaf image."""
         size = target_size or self.target_size
         return preprocess_pil_image(image_input, target_size=size, add_batch_dim=True)
+
+    def _format_prediction(
+        self,
+        probabilities: np.ndarray,
+        inference_time_ms: float,
+        top_k: int = 5,
+    ) -> Dict[str, Any]:
+        """Formats a single probability vector into a structured diagnosis dictionary."""
+        effective_top_k = max(1, min(int(top_k), len(probabilities)))
+        top_indices = np.argsort(probabilities)[::-1][:effective_top_k]
+
+        predictions = []
+        for idx in top_indices:
+            label = self.class_names[idx] if idx < len(self.class_names) else f"Class_{idx}"
+            predictions.append({
+                "class_index": int(idx),
+                "class_name": label,
+                "confidence": float(probabilities[idx]),
+            })
+
+        top_prediction = predictions[0]
+        return {
+            "predicted_class": top_prediction["class_name"],
+            "confidence": top_prediction["confidence"],
+            "is_healthy": "healthy" in top_prediction["class_name"].lower(),
+            "inference_time_ms": round(float(inference_time_ms), 2),
+            "model_size_mb": self.model_size_mb,
+            "top_k": predictions,
+        }
 
     def predict(
         self,
@@ -86,31 +117,28 @@ class PlantDiseasePredictor:
         start_time = time.perf_counter()
         probabilities = self.model.predict(tensor, verbose=0)[0]
         inference_time_ms = (time.perf_counter() - start_time) * 1000.0
+        return self._format_prediction(probabilities, inference_time_ms, top_k=top_k)
 
-        top_indices = np.argsort(probabilities)[::-1][:top_k]
+    def predict_batch(
+        self,
+        image_inputs: List[Union[str, Path, Image.Image]],
+        top_k: int = 5,
+    ) -> List[Dict[str, Any]]:
+        """Runs batched inference on multiple leaf images and reports per-image latency."""
+        if not image_inputs:
+            return []
 
-        predictions = []
-        for idx in top_indices:
-            label = self.class_names[idx] if idx < len(self.class_names) else f"Class_{idx}"
-            prob = float(probabilities[idx])
-            predictions.append({
-                "class_index": int(idx),
-                "class_name": label,
-                "confidence": prob,
-            })
-
-        top_prediction = predictions[0]
-        is_healthy = "healthy" in top_prediction["class_name"].lower()
-        model_size_mb = self.model_path.stat().st_size / (1024 * 1024)
-
-        return {
-            "predicted_class": top_prediction["class_name"],
-            "confidence": top_prediction["confidence"],
-            "is_healthy": is_healthy,
-            "inference_time_ms": round(inference_time_ms, 2),
-            "model_size_mb": round(model_size_mb, 2),
-            "top_k": predictions,
-        }
+        tensors = np.concatenate(
+            [self.preprocess_image(img) for img in image_inputs],
+            axis=0,
+        )
+        start_time = time.perf_counter()
+        probs_batch = self.model.predict(tensors, verbose=0)
+        per_image_ms = ((time.perf_counter() - start_time) * 1000.0) / len(image_inputs)
+        return [
+            self._format_prediction(probs, per_image_ms, top_k=top_k)
+            for probs in probs_batch
+        ]
 
 
 def predict(

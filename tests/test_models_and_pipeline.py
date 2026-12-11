@@ -118,6 +118,7 @@ class TestBaselinesAndErrorCategories(unittest.TestCase):
                 self.assertTrue((sub / "confusion_matrix.png").is_file(), f"Missing CM for {slug}")
                 self.assertTrue((sub / "roc_curves.png").is_file(), f"Missing ROC for {slug}")
                 self.assertTrue((sub / "misclassified_images.csv").is_file(), f"Missing CSV for {slug}")
+                self.assertTrue((sub / "confusion_pairs.csv").is_file(), f"Missing pairs CSV for {slug}")
                 self.assertTrue((sub / "error_analysis_samples.png").is_file(), f"Missing grid for {slug}")
                 self.assertTrue((sub / "test_metrics.json").is_file(), f"Missing metrics JSON for {slug}")
 
@@ -178,6 +179,10 @@ class TestKerasModelsAndGradientTape(unittest.TestCase):
             self.assertEqual(len(out["top_k"]), 3)
             self.assertGreater(out["model_size_mb"], 0.0)
 
+            batch_out = predictor.predict_batch([img_file, img_file], top_k=2)
+            self.assertEqual(len(batch_out), 2)
+            self.assertEqual(len(batch_out[0]["top_k"]), 2)
+
     def test_keras_generators_and_evaluate_test_set(self):
         import json
         from PIL import Image
@@ -222,10 +227,13 @@ class TestKerasModelsAndGradientTape(unittest.TestCase):
                 output_dir=str(eval_dir),
                 batch_size=4,
                 include_baselines=True,
+                include_all_models=True,
+                models_dir=str(tmp_path),
             )
             self.assertIn("macro_f1", res)
             self.assertTrue((eval_dir / "confusion_matrix.png").is_file())
             self.assertTrue((eval_dir / "roc_curves.png").is_file())
+            self.assertTrue((eval_dir / "confusion_pairs.csv").is_file())
             self.assertTrue((eval_dir / "test_model_comparison.csv").is_file())
 
 

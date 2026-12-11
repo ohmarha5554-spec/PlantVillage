@@ -225,6 +225,7 @@ def perform_error_analysis(
     # Summarize failure categories and confusion pairs
     category_counts = dict(Counter(error_df["failure_category"])) if not error_df.empty else {}
     top_pair_info: Dict[str, Any] = {}
+    error_pairs_columns = ["true_class", "predicted_class", "failure_category", "count"]
     if not error_df.empty:
         pair_df = (
             error_df.groupby(["true_class", "predicted_class", "failure_category"])
@@ -251,6 +252,8 @@ def perform_error_analysis(
             f"{top_pair_info['predicted_class']} ({top_pair_info['count']} samples)"
         )
         print(f"Proposed fix: {top_pair_info['proposed_fix']}")
+    else:
+        pd.DataFrame(columns=error_pairs_columns).to_csv(out_dir / "confusion_pairs.csv", index=False)
 
     summary = {
         "total_test_samples": int(len(y_true)),
@@ -441,6 +444,46 @@ def _predict_keras_checkpoint(
     return np.asarray(test_seq.classes), y_pred_probs, avg_infer_ms, model_size_mb
 
 
+def discover_saved_models(models_dir: Path = Path("models")) -> Dict[str, str]:
+    """Discovers saved .keras checkpoints under models/ (excluding intermediate epoch checkpoints)."""
+    if not models_dir.is_dir():
+        return {}
+    discovered: Dict[str, str] = {}
+    for candidate in sorted(models_dir.glob("*.keras")):
+        if candidate.is_file():
+            discovered[candidate.stem] = str(candidate)
+    return discovered
+
+
+def _evaluate_checkpoint_entry(
+    model_file: Path,
+    model_label: str,
+    test_df: pd.DataFrame,
+    class_names: List[str],
+    out_dir: Path,
+    batch_size: int,
+    target_size: Optional[Tuple[int, int]],
+) -> Dict[str, Any]:
+    """Runs prediction + full evaluation artifact generation for a single .keras checkpoint."""
+    y_true, y_pred_probs, avg_infer_ms, model_size_mb = _predict_keras_checkpoint(
+        model_file=model_file,
+        test_df=test_df,
+        class_names=class_names,
+        batch_size=batch_size,
+        target_size=target_size,
+    )
+    return evaluate_model_predictions(
+        y_true=y_true,
+        y_pred_probs=y_pred_probs,
+        eval_df=test_df,
+        class_names=class_names,
+        out_dir=out_dir,
+        model_label=model_label,
+        avg_infer_ms=avg_infer_ms,
+        model_size_mb=model_size_mb,
+    )
+
+
 def evaluate_test_set(
     model_path: Optional[str] = "models/plant_disease_model.keras",
     test_csv: str = "data/processed/test.csv",
@@ -452,6 +495,8 @@ def evaluate_test_set(
     train_csv: str = "data/processed/train.csv",
     extra_models: Optional[Dict[str, str]] = None,
     baselines_only: bool = False,
+    include_all_models: bool = False,
+    models_dir: str = "models",
 ) -> Dict[str, Any]:
     """
     Evaluates the final model (plus optional baselines and comparison models) once on
@@ -460,7 +505,7 @@ def evaluate_test_set(
     out_dir = Path(output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    test_df = pd.read_csv(test_csv)
+    test_df = pd.read_csv(test_csv).reset_index(drop=True)
     resolve_path_column(test_df)
     with open(class_names_path, "r", encoding="utf-8") as f:
         class_names = json.load(f)
@@ -470,52 +515,55 @@ def evaluate_test_set(
 
     comparison_rows: List[Dict[str, Any]] = []
     primary_payload: Dict[str, Any] = {}
+    evaluated_paths: set[Path] = set()
 
-    if not baselines_only and model_path:
-        model_file = Path(model_path)
-        y_true, y_pred_probs, avg_infer_ms, model_size_mb = _predict_keras_checkpoint(
-            model_file=model_file,
-            test_df=test_df,
-            class_names=class_names,
-            batch_size=batch_size,
-            target_size=target_size,
-        )
-        primary_payload = evaluate_model_predictions(
-            y_true=y_true,
-            y_pred_probs=y_pred_probs,
-            eval_df=test_df,
-            class_names=class_names,
-            out_dir=out_dir,
-            model_label=model_file.stem,
-            avg_infer_ms=avg_infer_ms,
-            model_size_mb=model_size_mb,
-        )
-        comparison_rows.append({k: v for k, v in primary_payload.items() if k != "error_analysis"})
-
-    if extra_models:
-        for label, extra_path in extra_models.items():
-            extra_file = Path(extra_path)
-            if not extra_file.is_file():
-                print(f"Skipping missing comparison model '{label}': {extra_file}")
-                continue
-            y_t, probs, infer_ms, size_mb = _predict_keras_checkpoint(
-                model_file=extra_file,
+    normalized_model_path = None if model_path in (None, "", "none", "None") else str(model_path)
+    if not baselines_only and normalized_model_path:
+        model_file = Path(normalized_model_path)
+        if model_file.is_file():
+            evaluated_paths.add(model_file.resolve())
+            primary_payload = _evaluate_checkpoint_entry(
+                model_file=model_file,
+                model_label=model_file.stem,
                 test_df=test_df,
                 class_names=class_names,
+                out_dir=out_dir,
                 batch_size=batch_size,
                 target_size=target_size,
             )
-            res = evaluate_model_predictions(
-                y_true=y_t,
-                y_pred_probs=probs,
-                eval_df=test_df,
-                class_names=class_names,
-                out_dir=out_dir / _slugify(label),
-                model_label=label,
-                avg_infer_ms=infer_ms,
-                model_size_mb=size_mb,
+            comparison_rows.append({k: v for k, v in primary_payload.items() if k != "error_analysis"})
+        elif not extra_models and not include_all_models:
+            raise FileNotFoundError(
+                f"Trained model not found at {model_file}. Train a model first or pass --baselines-only."
             )
-            comparison_rows.append({k: v for k, v in res.items() if k != "error_analysis"})
+        else:
+            print(f"Primary model not found at {model_file}; continuing with comparison/discovered models.")
+
+    merged_extra: Dict[str, str] = dict(extra_models or {})
+    if include_all_models:
+        for label, discovered_path in discover_saved_models(Path(models_dir)).items():
+            resolved = Path(discovered_path).resolve()
+            if resolved not in evaluated_paths and label not in merged_extra:
+                merged_extra[label] = discovered_path
+
+    for label, extra_path in merged_extra.items():
+        extra_file = Path(extra_path)
+        if not extra_file.is_file():
+            print(f"Skipping missing comparison model '{label}': {extra_file}")
+            continue
+        if extra_file.resolve() in evaluated_paths:
+            continue
+        evaluated_paths.add(extra_file.resolve())
+        res = _evaluate_checkpoint_entry(
+            model_file=extra_file,
+            model_label=label,
+            test_df=test_df,
+            class_names=class_names,
+            out_dir=out_dir / _slugify(label),
+            batch_size=batch_size,
+            target_size=target_size,
+        )
+        comparison_rows.append({k: v for k, v in res.items() if k != "error_analysis"})
 
     if (include_baselines or baselines_only) and Path(train_csv).is_file():
         from src.baselines import fit_and_predict_baselines
@@ -559,7 +607,7 @@ def _parse_compare_models(items: Optional[List[str]]) -> Dict[str, str]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="PlantVillage Test-Set Evaluation Script")
-    parser.add_argument("--model", type=str, default="models/plant_disease_model.keras", help="Path to trained model")
+    parser.add_argument("--model", type=str, default="models/plant_disease_model.keras", help="Path to trained model (or 'none')")
     parser.add_argument("--test-csv", type=str, default="data/processed/test.csv", help="Path to test CSV")
     parser.add_argument("--train-csv", type=str, default="data/processed/train.csv", help="Path to train CSV (for baselines)")
     parser.add_argument("--class-names", type=str, default="models/class_names.json", help="Path to class names JSON")
@@ -567,6 +615,11 @@ def main() -> None:
     parser.add_argument("--batch-size", type=int, default=32, help="Evaluation batch size")
     parser.add_argument("--include-baselines", action="store_true", help="Also evaluate baselines on test set")
     parser.add_argument("--baselines-only", action="store_true", help="Evaluate only the non-neural baselines on test set")
+    parser.add_argument(
+        "--all-models",
+        action="store_true",
+        help="Auto-discover and evaluate every saved .keras model under models/ alongside baselines/primary model",
+    )
     parser.add_argument(
         "--compare-models",
         nargs="*",
@@ -585,6 +638,7 @@ def main() -> None:
         train_csv=args.train_csv,
         extra_models=_parse_compare_models(args.compare_models),
         baselines_only=args.baselines_only,
+        include_all_models=args.all_models,
     )
 
 

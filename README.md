@@ -199,9 +199,11 @@ python -m src.run_experiments --suite all
 ```
 
 ### Step 4: Held-Out Test Evaluation & Per-Model Error Analysis
-Evaluate the final model (and optionally baselines plus Model A/B checkpoints) once on the unseen test set to generate `confusion_matrix.png`, `roc_curves.png`, `classification_report.csv`, `misclassified_images.csv`, and `error_analysis_samples.png` (`>= 20` samples) for each model:
+Evaluate the final model (and optionally baselines plus all saved Model A/B/C checkpoints) once on the unseen test set to generate `confusion_matrix.png`, `roc_curves.png`, `classification_report.csv`, `misclassified_images.csv`, `confusion_pairs.csv`, and `error_analysis_samples.png` (`>= 20` samples) for each model:
 ```bash
 python -m src.evaluate --model models/plant_disease_model.keras --include-baselines
+# Or auto-discover all .keras models under models/:
+python -m src.evaluate --all-models --include-baselines
 ```
 
 ### Step 5: Single-Image Inference CLI
