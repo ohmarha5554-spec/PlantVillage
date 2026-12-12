@@ -52,11 +52,13 @@ PlantVillage/
 │   └── 04_hyperparameter_tuning.ipynb       # [Shahd Emad Eldeen Mossad | 24100568] LR, batch size & optimizer tuning (Colab T4)
 ├── src/                                     # Modular Python source code
 │   ├── __init__.py                          # [Omar Hany Adel | 24100597] Package metadata
+│   ├── config.py                            # [Omar Hany Adel | 24100597] Shared YAML config loader, paths & team study map
 │   ├── data.py                              # [Adham Mohamed Waheed | 24100500] Loading, dedup, splitting, leakage checks, augmentation
 │   ├── baselines.py                         # [Khaled Mohamed Ahmed | 24100541] Majority-class & Logistic Regression baselines
 │   ├── models.py                            # [Nouran Reda Moustafa | 24100658] Baselines, Models A/B/C, hand param counts, GradientTape
 │   ├── train.py                             # [Omar Hany Adel | 24100597] Training entry point, callbacks, logging, 3-seed & --reproduce
-│   ├── run_experiments.py                   # [Shahd Emad Eldeen Mossad | 24100568] 1-factor tuning & 4-ablation suite runner
+│   ├── experiments.py                       # [Shahd Emad Eldeen Mossad | 24100568] Per-author development study CLI (--author / --study)
+│   ├── run_experiments.py                   # [Shahd Emad Eldeen Mossad | 24100568] Backward-compatible --suite runner delegating to src.experiments
 │   ├── evaluate.py                          # [Mohamed Yasser Mohamed | 24100631] Per-model CM, OvR ROC-AUC & >=20 error analysis
 │   └── predict.py                           # [Mohamed Yasser Mohamed | 24100631] Inference CLI/function with latency & model size
 ├── experiments/                             # [Shahd Emad Eldeen Mossad | 24100568] Experiment tracking logs, curves & evaluations
@@ -194,8 +196,37 @@ Train Model B (Frozen ResNet-50) or Model C (Fine-tuned ResNet-50 across 3 seeds
 python -m src.train --config configs/model_b_transfer.yaml --author "Nouran Reda Moustafa"
 python -m src.train --config configs/model_c_finetune.yaml --multi-seed --author "Omar Hany Adel"
 ```
-Run the automated tuning and 4-ablation experiment suite (also generating per-class validation recall CSVs and `experiments/class_weights_per_class_recall_comparison.csv`):
+Run per-member studies on the **DEVELOPMENT set (train/val splits only)** logged automatically to `experiments/experiment_log.csv` (also generating per-class validation recall CSVs and `experiments/class_weights_per_class_recall_comparison.csv`):
 ```bash
+# All runs use the DEVELOPMENT set only and are logged in experiments/experiment_log.csv
+
+# Omar Hany Adel (Role 1: Tech Lead)
+python src\experiments.py --author "Omar Hany Adel" --study multiseed
+
+# Adham Mohamed Waheed (Role 2: Data Engineer)
+python src\experiments.py --author "Adham Mohamed Waheed" --study augmentation
+python src\experiments.py --author "Adham Mohamed Waheed" --study class_weights
+
+# Khaled Mohamed Ahmed (Role 3: Baseline & Analysis Engineer)
+python src\experiments.py --author "Khaled Mohamed Ahmed" --study baselines
+python src\experiments.py --author "Khaled Mohamed Ahmed" --study model_a
+
+# Nouran Reda Moustafa (Role 4: Model Architect)
+python src\experiments.py --author "Nouran Reda Moustafa" --study architecture
+python src\experiments.py --author "Nouran Reda Moustafa" --study dropout
+python src\experiments.py --author "Nouran Reda Moustafa" --study transfer
+
+# Shahd Emad Eldeen Mossad (Role 5: Experimentation Engineer)
+python src\experiments.py --author "Shahd Emad Eldeen Mossad" --study lr
+python src\experiments.py --author "Shahd Emad Eldeen Mossad" --study bs
+python src\experiments.py --author "Shahd Emad Eldeen Mossad" --study optimizer
+
+# Mohamed Yasser Mohamed (Role 6: Evaluation & Deployment Engineer)
+python src\experiments.py --author "Mohamed Yasser Mohamed" --study ablations
+python src\experiments.py --author "Mohamed Yasser Mohamed" --study dev_eval
+
+# Or run all suites via either entry point:
+python src\experiments.py --study all
 python -m src.run_experiments --suite all
 ```
 
@@ -238,11 +269,11 @@ python -m unittest discover -s tests -v
 
 | Role | Member | University ID | Work Package Owner | Deliverables (Code & Files) | Neural-Network Contribution |
 | :--- | :--- | :---: | :--- | :--- | :--- |
-| **1. Tech Lead** | Omar Hany Adel | 24100597 | Problem formulation, repository structure, integration, code review, final model selection | Project skeleton, `README.md`, `requirements.txt`, `configs/`, `src/train.py`, `notebooks/02_results.ipynb`, `.github/workflows/ci.yml` | Trains final Model C across 3 seeds (`42, 123, 999`) & owns the final results table |
+| **1. Tech Lead** | Omar Hany Adel | 24100597 | Problem formulation, repository structure, integration, code review, final model selection | Project skeleton, `README.md`, `requirements.txt`, `configs/`, `src/config.py`, `src/train.py`, `notebooks/02_results.ipynb`, `.github/workflows/ci.yml` | Trains final Model C across 3 seeds (`42, 123, 999`) & owns the final results table |
 | **2. Data Engineer** | Adham Mohamed Waheed | 24100500 | Data loading, cleaning, deduplication, splitting, scaling, encoding, imbalance handling, augmentation | `data/`, `src/data.py` (with `verify_no_leakage`), `configs/ablation_no_*.yaml`, `tests/test_repo_and_data.py` | Runs imbalance (class weights) and augmentation ablations |
 | **3. Baseline & Analysis Engineer** | Khaled Mohamed Ahmed | 24100541 | Exploratory data analysis and both baselines (Majority-class & Logistic Regression) | `notebooks/01_eda.ipynb`, `src/baselines.py`, `configs/model_a_custom_cnn.yaml` | Trains Model A (Custom CNN) and compares it with both baselines |
-| **4. Model Architect** | Nouran Reda Moustafa | 24100658 | Architecture design, hand parameter counts, regularization | `src/models.py`, `report/param_count.md`, `notebooks/03_model_architect_experiments.ipynb`, `configs/model_b_*.yaml`, `configs/ablation_no_dropout.yaml` | Runs architecture width & regularization ablations (Models B & C), writes `tf.GradientTape` step |
-| **5. Experimentation Engineer** | Shahd Emad Eldeen Mossad | 24100568 | Hyperparameter tuning and experiment tracking | `src/run_experiments.py`, `experiments/`, `experiments/curves/`, `notebooks/04_hyperparameter_tuning.ipynb` | Runs learning-rate, batch-size, and optimizer studies |
+| **4. Model Architect** | Nouran Reda Moustafa | 24100658 | Architecture design, hand parameter counts, regularization | `src/models.py`, `report/param_count.md`, `notebooks/03_model_architect_experiments.ipynb`, `configs/model_b_*.yaml`, `configs/ablation_no_dropout.yaml`, `configs/ablation_units_*.yaml` | Runs architecture width & regularization ablations (Models B & C), writes `tf.GradientTape` step |
+| **5. Experimentation Engineer** | Shahd Emad Eldeen Mossad | 24100568 | Hyperparameter tuning and experiment tracking | `src/experiments.py`, `src/run_experiments.py`, `experiments/`, `experiments/curves/`, `notebooks/04_hyperparameter_tuning.ipynb` | Runs learning-rate, batch-size, and optimizer studies |
 | **6. Evaluation & Deployment Engineer** | Mohamed Yasser Mohamed | 24100631 | Test-set evaluation, error analysis, inference pipeline, demo app | `src/evaluate.py`, `src/predict.py`, `app/app.py`, `models/README.md`, `tests/test_models_and_pipeline.py` | Produces confusion matrix, OvR ROC-AUC curves, and `>= 20` failure-case error analysis for every model |
 
 ---

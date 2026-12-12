@@ -37,11 +37,15 @@ class TestRepositoryIntegrity(unittest.TestCase):
             "README.md",
             "requirements.txt",
             "src/__init__.py",
+            "src/config.py",
             "src/data.py",
             "src/baselines.py",
             "src/models.py",
             "src/train.py",
+            "src/experiments.py",
             "src/run_experiments.py",
+            "configs/ablation_units_256.yaml",
+            "configs/ablation_units_1024.yaml",
             "src/evaluate.py",
             "src/predict.py",
             "data/download_data.py",
@@ -287,6 +291,59 @@ class TestDataPipelineAndLeakage(unittest.TestCase):
             train_seq.reset()
             self.assertEqual(len(val_seq.classes), len(val_df))
             self.assertEqual(len(test_seq.classes), len(test_df))
+
+    def test_experiments_cli_and_dev_study_dispatch(self):
+        from src.config import TEAM_MEMBERS, resolve_default_author
+        from src.experiments import ALL_STUDIES, _build_arg_parser, run_baselines_study
+
+        self.assertEqual(len(TEAM_MEMBERS), 6)
+        self.assertEqual(resolve_default_author("lr"), "Shahd Emad Eldeen Mossad")
+        self.assertEqual(resolve_default_author("class_weights"), "Adham Mohamed Waheed")
+        self.assertEqual(resolve_default_author("lr", "Custom Author"), "Custom Author")
+
+        parser = _build_arg_parser()
+        parsed = parser.parse_args(["--author", "Khaled Mohamed Ahmed", "--study", "baselines"])
+        self.assertEqual(parsed.author, "Khaled Mohamed Ahmed")
+        self.assertEqual(parsed.study, "baselines")
+        self.assertIn("multiseed", ALL_STUDIES)
+        self.assertIn("dev_eval", ALL_STUDIES)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            raw_root = tmp_path / "raw"
+            proc_root = tmp_path / "processed"
+            rng = np.random.default_rng(9)
+            for cls_name in ("Apple___Apple_scab", "Apple___healthy", "Tomato___healthy"):
+                cls_dir = raw_root / cls_name
+                cls_dir.mkdir(parents=True)
+                for idx in range(7):
+                    Image.fromarray(rng.integers(0, 255, (32, 32, 3), dtype=np.uint8)).save(cls_dir / f"img_{idx}.png")
+
+            log_file = tmp_path / "experiment_log.csv"
+            cfg = {
+                "random_seed": 42,
+                "data": {
+                    "raw_dir": str(raw_root),
+                    "processed_dir": str(proc_root),
+                    "num_classes": 3,
+                    "splits": {"train": 0.70, "val": 0.15, "test": 0.15},
+                },
+                "output": {"eval_dir": str(tmp_path / "eval")},
+            }
+            df_res = run_baselines_study(
+                cfg,
+                author="Khaled Mohamed Ahmed",
+                log_path=log_file,
+                baseline_csv=tmp_path / "baseline_comparison.csv",
+            )
+            self.assertEqual(len(df_res), 2)
+            self.assertTrue((tmp_path / "baseline_comparison.csv").is_file())
+            self.assertTrue((proc_root / "train.csv").is_file())
+            self.assertTrue((proc_root / "val.csv").is_file())
+            with open(log_file, "r", encoding="utf-8") as handle:
+                logged = list(csv.DictReader(handle))
+            self.assertEqual(len(logged), 2)
+            self.assertEqual({r["author"] for r in logged}, {"Khaled Mohamed Ahmed"})
 
 
 if __name__ == "__main__":

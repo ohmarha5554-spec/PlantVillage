@@ -1,0 +1,28 @@
+# Architecture Width Ablation: ResNet-50 Frozen Base with 256 Dense Units
+# Owner: Nouran Reda Moustafa (24100658) — Role 4: Model Architect
+experiment_name: "ablation_units_256"
+random_seed: 42
+
+data:
+  image_size: [224, 224]
+  num_channels: 3
+  num_classes: 38
+  use_class_weights: true
+  augmentation:
+    enable: true
+
+model:
+  architecture: "resnet50"
+  pretrained: true
+  weights: "imagenet"
+  freeze_base: true
+  pooling: "avg"
+  dropout_rate: 0.5
+  dense_units: 256
+
+training:
+  batch_size: 32
+  epochs: 10
+  optimizer: "adam"
+  learning_rate: 0.001
+  loss: "categorical_crossentropy"

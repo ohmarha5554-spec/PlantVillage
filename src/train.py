@@ -32,6 +32,14 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from src.config import (
+    DEFAULT_CONFIG_PATH,
+    EXPERIMENT_LOG_PATH,
+    PROJECT_ROOT,
+    deep_merge_configs,
+    load_experiment_config,
+    load_yaml,
+)
 from src.data import (
     calculate_class_weights,
     get_data_generators,
@@ -140,34 +148,6 @@ def get_optimizer(name: str, lr: float, momentum: float = 0.9):
             momentum=momentum if normalized == "sgd_momentum" else 0.0,
         )
     raise ValueError(f"Unknown optimizer: {name}. Choose from adam, sgd, sgd_momentum.")
-
-
-def _merge_config(base: Dict[str, Any], override: Dict[str, Any]) -> Dict[str, Any]:
-    """Deep-merges override dictionary onto base configuration."""
-    merged = copy.deepcopy(base)
-    for key, val in override.items():
-        if isinstance(val, dict) and isinstance(merged.get(key), dict):
-            merged[key] = _merge_config(merged[key], val)
-        else:
-            merged[key] = copy.deepcopy(val)
-    return merged
-
-
-def load_experiment_config(
-    config_path: Path,
-    default_config_path: Path = PROJECT_ROOT / "configs" / "default_config.yaml",
-) -> Dict[str, Any]:
-    """Loads an experiment YAML and deep-merges it onto default_config.yaml."""
-    with open(config_path, "r", encoding="utf-8") as f:
-        override_cfg = yaml.safe_load(f) or {}
-
-    resolved_cfg = Path(config_path).resolve()
-    resolved_default = Path(default_config_path).resolve()
-    if resolved_default.is_file() and resolved_cfg != resolved_default:
-        with open(resolved_default, "r", encoding="utf-8") as f:
-            default_cfg = yaml.safe_load(f) or {}
-        return _merge_config(default_cfg, override_cfg)
-    return override_cfg
 
 
 def set_global_seeds(seed: int) -> None:
@@ -547,6 +527,81 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def ensure_raw_data(config: Dict[str, Any], smoke_test: bool = False) -> Path:
+    """Ensures raw_dir exists, creating synthetic smoke-test images when requested."""
+    raw_dir = Path(config.get("data", {}).get("raw_dir", "data/raw/plantvillage"))
+    if (not raw_dir.exists() or not any(raw_dir.iterdir())) and smoke_test:
+        from data.download_data import create_smoke_test_dataset
+
+        create_smoke_test_dataset(raw_dir, samples_per_class=10)
+    return raw_dir
+
+
+def run_multi_seed_training(
+    config: Dict[str, Any],
+    author: str = "Omar Hany Adel",
+    notes: str = "",
+    final_model_path: Optional[Path] = None,
+) -> Dict[str, Any]:
+    """Trains a configuration across all configured seeds and logs mean +/- std summary."""
+    output_cfg = config.get("output", {})
+    target_final_path = Path(
+        final_model_path or output_cfg.get("final_model_path", "models/plant_disease_model.keras")
+    )
+    seeds = config.get("seeds", [42, 123, 999])
+    exp_name = config.get("experiment_name", "experiment")
+    run_results: List[Dict[str, Any]] = []
+    for seed in seeds:
+        seed_model_path = target_final_path.parent / f"{exp_name}_seed{seed}.keras"
+        res = train_single_run(
+            config,
+            seed=seed,
+            author=author,
+            notes=notes,
+            final_model_override=seed_model_path,
+        )
+        run_results.append(res)
+
+    best_run = max(run_results, key=lambda r: (r["val_macro_f1"], -r["val_loss"]))
+    best_model_file = Path(best_run["model_path"])
+    if best_model_file.exists():
+        shutil.copy2(best_model_file, target_final_path)
+        print(f"Selected best seed ({best_run['seed']}) checkpoint -> {target_final_path}")
+
+    accuracies = [r["val_accuracy"] for r in run_results]
+    losses = [r["val_loss"] for r in run_results]
+    macro_f1s = [r["val_macro_f1"] for r in run_results]
+
+    summary_payload = {
+        "experiment_name": exp_name,
+        "seeds": list(seeds),
+        "best_seed": best_run["seed"],
+        "final_model_path": str(target_final_path),
+        "val_accuracy_mean": float(np.mean(accuracies)),
+        "val_accuracy_std": float(np.std(accuracies)),
+        "val_macro_f1_mean": float(np.mean(macro_f1s)),
+        "val_macro_f1_std": float(np.std(macro_f1s)),
+        "val_loss_mean": float(np.mean(losses)),
+        "val_loss_std": float(np.std(losses)),
+        "runs": [
+            {k: v for k, v in r.items() if k not in ("history", "model")}
+            for r in run_results
+        ],
+    }
+    summary_path = Path("experiments") / f"{exp_name}_multiseed_summary.json"
+    summary_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(summary_path, "w", encoding="utf-8") as f:
+        json.dump(summary_payload, f, indent=2)
+
+    print("\n================ MULTI-SEED SUMMARY ================")
+    print(f"Seeds: {seeds} | Best seed: {best_run['seed']}")
+    print(f"Validation Accuracy: {np.mean(accuracies):.4f} ± {np.std(accuracies):.4f}")
+    print(f"Validation Macro-F1: {np.mean(macro_f1s):.4f} ± {np.std(macro_f1s):.4f}")
+    print(f"Validation Loss:     {np.mean(losses):.4f} ± {np.std(losses):.4f}")
+    print("====================================================")
+    return summary_payload
+
+
 def main() -> None:
     """CLI entry point for single-seed, multi-seed, and --reproduce training."""
     parser = _build_arg_parser()
@@ -560,67 +615,18 @@ def main() -> None:
 
     base_config = load_experiment_config(Path(args.config))
     config = _apply_cli_overrides(base_config, args)
-
-    raw_dir = Path(config.get("data", {}).get("raw_dir", "data/raw/plantvillage"))
-    if (not raw_dir.exists() or not any(raw_dir.iterdir())) and args.smoke_test:
-        from data.download_data import create_smoke_test_dataset
-        create_smoke_test_dataset(raw_dir, samples_per_class=10)
+    ensure_raw_data(config, smoke_test=args.smoke_test)
 
     output_cfg = config.get("output", {})
     final_model_path = Path(output_cfg.get("final_model_path", "models/plant_disease_model.keras"))
 
     if args.multi_seed:
-        seeds = config.get("seeds", [42, 123, 999])
-        exp_name = config.get("experiment_name", "experiment")
-        run_results: List[Dict[str, Any]] = []
-        for s in seeds:
-            seed_model_path = final_model_path.parent / f"{exp_name}_seed{s}.keras"
-            res = train_single_run(
-                config,
-                seed=s,
-                author=args.author,
-                notes=args.notes,
-                final_model_override=seed_model_path,
-            )
-            run_results.append(res)
-
-        best_run = max(run_results, key=lambda r: (r["val_macro_f1"], -r["val_loss"]))
-        best_model_file = Path(best_run["model_path"])
-        if best_model_file.exists():
-            shutil.copy2(best_model_file, final_model_path)
-            print(f"Selected best seed ({best_run['seed']}) checkpoint -> {final_model_path}")
-
-        accuracies = [r["val_accuracy"] for r in run_results]
-        losses = [r["val_loss"] for r in run_results]
-        macro_f1s = [r["val_macro_f1"] for r in run_results]
-
-        summary_payload = {
-            "experiment_name": exp_name,
-            "seeds": list(seeds),
-            "best_seed": best_run["seed"],
-            "final_model_path": str(final_model_path),
-            "val_accuracy_mean": float(np.mean(accuracies)),
-            "val_accuracy_std": float(np.std(accuracies)),
-            "val_macro_f1_mean": float(np.mean(macro_f1s)),
-            "val_macro_f1_std": float(np.std(macro_f1s)),
-            "val_loss_mean": float(np.mean(losses)),
-            "val_loss_std": float(np.std(losses)),
-            "runs": [
-                {k: v for k, v in r.items() if k not in ("history", "model")}
-                for r in run_results
-            ],
-        }
-        summary_path = Path("experiments") / f"{exp_name}_multiseed_summary.json"
-        summary_path.parent.mkdir(parents=True, exist_ok=True)
-        with open(summary_path, "w", encoding="utf-8") as f:
-            json.dump(summary_payload, f, indent=2)
-
-        print("\n================ MULTI-SEED SUMMARY ================")
-        print(f"Seeds: {seeds} | Best seed: {best_run['seed']}")
-        print(f"Validation Accuracy: {np.mean(accuracies):.4f} ± {np.std(accuracies):.4f}")
-        print(f"Validation Macro-F1: {np.mean(macro_f1s):.4f} ± {np.std(macro_f1s):.4f}")
-        print(f"Validation Loss:     {np.mean(losses):.4f} ± {np.std(losses):.4f}")
-        print("====================================================")
+        run_multi_seed_training(
+            config,
+            author=args.author,
+            notes=args.notes,
+            final_model_path=final_model_path,
+        )
     else:
         run_seed = args.seed if args.seed is not None else int(config.get("random_seed", 42))
         train_single_run(
