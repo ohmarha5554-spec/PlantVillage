@@ -387,12 +387,31 @@ def run_model_a_study(
     author: Optional[str] = None,
     epochs_override: Optional[int] = None,
 ) -> pd.DataFrame:
-    """Trains Custom 4-block CNN (Model A) from scratch on the dev split."""
+    """Trains Custom 4-block CNN (Model A) from scratch and compares it against both baselines."""
+    from src.baselines import run_baselines
+
     effective_author = resolve_default_author("model_a", author)
     specs = [
         ("MODEL_A_CNN", "configs/model_a_custom_cnn.yaml", effective_author, "Model A Custom 4-block CNN (scratch)"),
     ]
     df, _ = _run_config_specs(default_cfg, specs, author_override=effective_author, epochs_override=epochs_override)
+
+    if not df.empty and "model_path" in df.columns:
+        model_path = Path(str(df.iloc[0]["model_path"]))
+        processed_dir = Path(default_cfg.get("data", {}).get("processed_dir", "data/processed"))
+        train_csv = processed_dir / "train.csv"
+        val_csv = processed_dir / "val.csv"
+        if model_path.is_file() and train_csv.is_file() and val_csv.is_file():
+            run_baselines(
+                train_csv=train_csv,
+                eval_csv=val_csv,
+                output_csv=PROJECT_ROOT / "experiments" / "baseline_comparison.csv",
+                pixel_size=32,
+                random_state=int(default_cfg.get("random_seed", 42)),
+                model_path=model_path,
+                split_label="Validation",
+                plot_path=CURVES_DIR / "model_a_vs_baselines_comparison.png",
+            )
     return df
 
 
