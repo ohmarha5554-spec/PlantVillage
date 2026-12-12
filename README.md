@@ -49,7 +49,8 @@ PlantVillage/
 │   ├── 01_eda.ipynb                         # [Khaled Mohamed Ahmed (24100541) & Adham Mohamed Waheed (24100500)] EDA & leakage checks
 │   ├── 02_results.ipynb                     # [Omar Hany Adel (24100597) & All Team] Consolidated results, ablations & error analysis
 │   ├── 03_model_architect_experiments.ipynb # [Nouran Reda Moustafa | 24100658] Model B/C dropout, freeze/unfreeze & width ablations
-│   └── 04_hyperparameter_tuning.ipynb       # [Shahd Emad Eldeen Mossad | 24100568] LR, batch size & optimizer tuning (Colab T4)
+│   ├── 04_hyperparameter_tuning.ipynb       # [Shahd Emad Eldeen Mossad | 24100568] LR, batch size & optimizer tuning (Colab T4)
+│   └── 05_baselines_and_model_a.ipynb       # [Khaled Mohamed Ahmed | 24100541] Both baselines & Model A comparison notebook
 ├── src/                                     # Modular Python source code
 │   ├── __init__.py                          # [Omar Hany Adel | 24100597] Package metadata
 │   ├── config.py                            # [Omar Hany Adel | 24100597] Shared YAML config loader, paths & team study map
@@ -94,9 +95,9 @@ All logged runs are recorded in [`experiments/experiment_log.csv`](experiments/e
 ### Final Model & Baseline Comparison Table
 | Model / Baseline | Config / Script | Parameters | Validation Accuracy | Validation Loss | 3-Seed & Held-Out Test Metrics |
 |---|---|---:|---:|---:|---|
-| **Majority Baseline (Trivial)** | `src/baselines.py` | 0 | *Run on GPU/local split* | — | Generated via `src.baselines` / `src.evaluate --include-baselines` |
-| **Logistic Regression (32×32 RGB)** | `src/baselines.py` | 116,774 | *Run on GPU/local split* | — | Generated via `src.baselines` / `src.evaluate --include-baselines` |
-| **Model A: Custom 4-Block CNN** | `configs/model_a_custom_cnn.yaml` | 540,934 | *Run via `src.train`* | — | Generated via `src.train --config configs/model_a_custom_cnn.yaml` |
+| **Majority Baseline (Trivial)** | `src/baselines.py` | 0 | **10.14%** (Val Macro-F1 **0.0048**) | — | Test: **10.13%** Acc, **0.0048** Macro-F1 (`experiments/baseline_test_comparison.csv`) |
+| **Logistic Regression (32×32 RGB)** | `src/baselines.py` | 116,774 | **71.37%** (Val Macro-F1 **0.6296**) | — | Test: **70.79%** Acc, **0.6198** Macro-F1 (`experiments/baseline_test_comparison.csv`) |
+| **Model A: Custom 4-Block CNN** | `configs/model_a_custom_cnn.yaml` | 540,934 | *Run on Colab T4 via `notebooks/05_baselines_and_model_a.ipynb`* | — | `python -m src.train --config configs/model_a_custom_cnn.yaml --author "Khaled Mohamed Ahmed"` |
 | **Model B: ResNet-50 (Frozen Base)** | `configs/model_b_transfer.yaml` | 24,656,294 | **97.67%** (seed 42, 10 ep) | **0.0735** | Test CM/ROC generated via `src.evaluate` |
 | **Model C: ResNet-50 (Fine-Tuned, Last 25 Layers)** | `configs/model_c_finetune.yaml` | 24,656,294 | **98.32%** (best **98.96%**, seed 42, 10 ep) | **0.0665** | 3-seed mean ± std & test metrics via `python -m src.train --reproduce` |
 

@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import argparse
 import sys
+import time
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from sklearn.metrics import accuracy_score, f1_score, precision_score, recall_score
@@ -111,13 +113,69 @@ def _evaluate_keras_model(
         shuffle=False,
         augment=False,
     )
+    t0 = time.perf_counter()
     probabilities = model.predict(eval_seq, verbose=1)
+    elapsed_ms = (time.perf_counter() - t0) * 1000.0 / max(len(y_true), 1)
     predictions = np.argmax(probabilities, axis=1)
     if len(predictions) != len(y_true):
         raise RuntimeError(
             f"Model returned {len(predictions)} predictions for {len(y_true)} samples."
         )
-    return compute_classification_metrics(y_true, predictions, list(range(len(class_names))))
+    metrics = compute_classification_metrics(y_true, predictions, list(range(len(class_names))))
+    metrics["parameters"] = int(model.count_params())
+    metrics["inference_ms_per_sample"] = round(float(elapsed_ms), 4)
+    return metrics
+
+
+def plot_baseline_comparison(
+    result_df: pd.DataFrame,
+    output_path: Path,
+    title: str = "Baselines vs. Neural Model Comparison",
+) -> Path:
+    """Plots Accuracy, Macro-Precision, Macro-Recall, and Macro-F1 across compared models."""
+    if result_df.empty:
+        raise ValueError("Cannot plot baseline comparison from an empty DataFrame.")
+
+    metric_cols = [
+        ("accuracy", "Accuracy", "#1f77b4"),
+        ("macro_precision", "Macro-Precision", "#ff7f0e"),
+        ("macro_recall", "Macro-Recall", "#2ca02c"),
+        ("macro_f1", "Macro-F1 (Primary)", "#d62728"),
+    ]
+    models = result_df["model"].astype(str).tolist()
+    x = np.arange(len(models))
+    width = 0.19
+
+    fig, ax = plt.subplots(figsize=(max(9, 2.8 * len(models)), 5.2))
+    for idx, (col, label, color) in enumerate(metric_cols):
+        vals = result_df[col].astype(float).to_numpy()
+        offset = (idx - 1.5) * width
+        bars = ax.bar(x + offset, vals, width=width, label=label, color=color, alpha=0.9)
+        for bar, val in zip(bars, vals):
+            ax.text(
+                bar.get_x() + bar.get_width() / 2.0,
+                val + 0.015,
+                f"{val:.3f}",
+                ha="center",
+                va="bottom",
+                fontsize=8,
+                rotation=90 if len(models) > 3 else 0,
+            )
+
+    ax.set_xticks(x)
+    ax.set_xticklabels(models, rotation=12 if len(models) > 2 else 0, ha="right" if len(models) > 2 else "center")
+    ax.set_ylim(0.0, 1.14)
+    ax.set_ylabel("Score")
+    ax.set_title(title, fontsize=13, fontweight="bold")
+    ax.grid(axis="y", linestyle="--", alpha=0.5)
+    ax.legend(loc="upper left", ncol=2, fontsize=9)
+    plt.tight_layout()
+
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    plt.savefig(output_path, dpi=220)
+    plt.close(fig)
+    print(f"Saved baseline comparison chart to {output_path}")
+    return output_path
 
 
 def fit_and_predict_baselines(
@@ -186,6 +244,8 @@ def run_baselines(
     random_state: int = 42,
     model_path: Optional[Path] = None,
     split_label: str = "Validation",
+    extra_models: Optional[Sequence[Path]] = None,
+    plot_path: Optional[Path] = None,
 ) -> pd.DataFrame:
     """Fits majority and pixel-logistic baselines on train_csv and evaluates on eval_csv."""
     train_df = _load_split(train_csv, "Training")
@@ -200,21 +260,33 @@ def run_baselines(
         random_state=random_state,
     )
     all_labels = list(range(len(class_names)))
+    num_classes = len(class_names)
     results: List[Dict[str, object]] = []
 
     for model_label, probs in baseline_probs.items():
         preds = np.argmax(probs, axis=1)
+        is_logreg = "Logistic" in model_label
+        params = (pixel_size * pixel_size * 3 + 1) * num_classes if is_logreg else 0
         results.append({
             "model": model_label,
             "split": split_label.lower(),
+            "parameters": params,
             **compute_classification_metrics(y_eval, preds, all_labels),
         })
 
+    checkpoint_paths: List[Path] = []
     if model_path is not None:
+        checkpoint_paths.append(Path(model_path))
+    for extra in extra_models or ():
+        p = Path(extra)
+        if p not in checkpoint_paths:
+            checkpoint_paths.append(p)
+
+    for ckpt in checkpoint_paths:
         results.append({
-            "model": f"Neural checkpoint ({model_path.name})",
+            "model": f"Neural checkpoint ({ckpt.name})",
             "split": split_label.lower(),
-            **_evaluate_keras_model(model_path, eval_df, eval_path_column, class_names, y_eval),
+            **_evaluate_keras_model(ckpt, eval_df, eval_path_column, class_names, y_eval),
         })
 
     result_df = pd.DataFrame(results)
@@ -222,13 +294,20 @@ def run_baselines(
     result_df.to_csv(output_csv, index=False)
     print(result_df.to_string(index=False, float_format=lambda value: f"{value:.4f}"))
     print(f"Saved baseline comparison to {output_csv}")
+
+    if plot_path is not None:
+        plot_baseline_comparison(
+            result_df,
+            output_path=Path(plot_path),
+            title=f"{split_label} Split: Baselines vs. Neural Model Comparison",
+        )
     return result_df
 
 
 def main() -> None:
     """CLI entry point for running majority and logistic regression baselines."""
     parser = argparse.ArgumentParser(
-        description="Compare majority and logistic-regression baselines with a saved neural model."
+        description="Compare majority and logistic-regression baselines with saved neural model(s)."
     )
     parser.add_argument("--train-csv", type=Path, default=Path("data/processed/train.csv"))
     parser.add_argument("--val-csv", type=Path, default=Path("data/processed/val.csv"),
@@ -245,9 +324,22 @@ def main() -> None:
         help="Optional saved neural model (.keras) checkpoint to include in the comparison.",
     )
     parser.add_argument(
+        "--models",
+        type=Path,
+        nargs="*",
+        default=None,
+        help="Optional list of additional saved neural (.keras) checkpoints to compare.",
+    )
+    parser.add_argument(
         "--output",
         type=Path,
         default=Path("experiments/baseline_comparison.csv"),
+    )
+    parser.add_argument(
+        "--plot",
+        type=Path,
+        default=None,
+        help="Optional output path for comparison bar chart (e.g. experiments/curves/baseline_comparison.png).",
     )
     parser.add_argument(
         "--pixel-size",
@@ -268,6 +360,8 @@ def main() -> None:
         random_state=args.random_state,
         model_path=args.model,
         split_label=args.split_label,
+        extra_models=args.models,
+        plot_path=args.plot,
     )
 
 

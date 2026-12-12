@@ -91,15 +91,19 @@ class TestBaselinesAndErrorCategories(unittest.TestCase):
             names_file.write_text(json.dumps(classes), encoding="utf-8")
 
             baseline_csv = tmp_path / "baseline_comparison.csv"
+            baseline_plot = tmp_path / "baseline_comparison.png"
             base_df = run_baselines(
                 train_csv=proc_dir / "train.csv",
                 eval_csv=proc_dir / "val.csv",
                 output_csv=baseline_csv,
                 pixel_size=16,
                 max_iter=50,
+                plot_path=baseline_plot,
             )
             self.assertEqual(len(base_df), 2)
+            self.assertIn("parameters", base_df.columns)
             self.assertTrue(baseline_csv.is_file())
+            self.assertTrue(baseline_plot.is_file())
 
             eval_test_df = test_df.copy()
             # Ensure >= 12 samples for grid test and verify all per-model artifacts

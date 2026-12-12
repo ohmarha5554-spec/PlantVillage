@@ -14,3 +14,5 @@ B_frozen,2026-12-03,Nouran Reda Moustafa,Model_B_ResNet50_Frozen,0.001,32,Adam,5
 C_finetuned,2026-12-03,Nouran Reda Moustafa,Model_C_ResNet50_Finetuned,0.00005,32,Adam,512,0.5,False,True,10,42,,24656294,,0.9958,0.0665,0.9832,,Colab T4 TFDS PlantVillage (last 25 layers unfrozen; best val_acc 0.9896)
 B_units_256,2026-12-04,Nouran Reda Moustafa,Model_B_ResNet50_Frozen,0.001,32,Adam,256,0.5,False,True,10,42,,24122022,,0.9522,0.0648,0.9797,,Colab T4 architecture width ablation (dense_units=256)
 B_units_1024,2026-12-04,Nouran Reda Moustafa,Model_B_ResNet50_Frozen,0.001,32,Adam,1024,0.5,False,True,10,42,,25724838,,0.9600,0.1051,0.9693,,Colab T4 architecture width ablation (dense_units=1024)
+BASELINE_MAJORITY,2026-12-12,Khaled Mohamed Ahmed,Majority baseline (Trivial),0.0,0,none,0,0.0,False,False,1,42,0.0,0,,,,0.1014,0.0048,Development validation split baseline comparison
+BASELINE_LOGREG,2026-12-12,Khaled Mohamed Ahmed,Logistic regression (32x32 pixels),0.0,0,lbfgs,0,0.0,False,False,1,42,0.0,116774,,,,0.7137,0.6296,Development validation split baseline comparison
