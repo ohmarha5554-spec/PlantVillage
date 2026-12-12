@@ -52,8 +52,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from src.config import (
     CURVES_DIR,
-    DEFAULT_CONFIG_PATH,
-    EXPERIMENT_LOG_PATH,
+    DEFAULT_CONFIG_PATH,    EXPERIMENT_LOG_PATH,
     STUDY_DESCRIPTIONS,
     deep_merge_configs,
     load_yaml,
