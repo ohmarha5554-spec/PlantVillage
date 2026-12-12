@@ -493,6 +493,14 @@ def _apply_cli_overrides(config: Dict[str, Any], args: argparse.Namespace) -> Di
         cfg["data"]["use_class_weights"] = False
     if args.demo_gradient_tape:
         cfg["training"]["use_gradient_tape"] = True
+    if getattr(args, "data_dir", None):
+        raw_arg = str(args.data_dir)
+        if raw_arg.lower().endswith(".zip"):
+            cfg["data"]["zip_path"] = raw_arg
+        else:
+            cfg["data"]["raw_dir"] = raw_arg
+    if getattr(args, "data_zip", None):
+        cfg["data"]["zip_path"] = str(args.data_zip)
     return cfg
 
 
@@ -521,6 +529,8 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--no-augment", action="store_true", help="Disable training augmentation (ablation)")
     parser.add_argument("--no-class-weights", action="store_true", help="Disable class weights (ablation)")
     parser.add_argument("--demo-gradient-tape", action="store_true", help="Run multi-step tf.GradientTape proof")
+    parser.add_argument("--data-dir", type=str, default=None, help="Override raw dataset directory (or pass a .zip archive)")
+    parser.add_argument("--data-zip", type=str, default=None, help="Path to local PlantVillage/Mendeley .zip archive")
     parser.add_argument("--author", type=str, default="Omar Hany Adel", help="Author logged to experiment_log.csv")
     parser.add_argument("--run-id", type=str, default=None, help="Optional run ID for experiment_log.csv")
     parser.add_argument("--notes", type=str, default="", help="Optional notes for experiment_log.csv")
@@ -528,8 +538,31 @@ def _build_arg_parser() -> argparse.ArgumentParser:
 
 
 def ensure_raw_data(config: Dict[str, Any], smoke_test: bool = False) -> Path:
-    """Ensures raw_dir exists, creating synthetic smoke-test images when requested."""
-    raw_dir = Path(config.get("data", {}).get("raw_dir", "data/raw/plantvillage"))
+    """Ensures raw_dir exists, extracting from zip_path or creating smoke-test data as needed."""
+    data_cfg = config.get("data", {})
+    raw_dir = Path(data_cfg.get("raw_dir", "data/raw/plantvillage"))
+    processed_dir = Path(data_cfg.get("processed_dir", "data/processed"))
+    zip_path = data_cfg.get("zip_path")
+
+    if zip_path:
+        archive = Path(str(zip_path)).expanduser().resolve()
+        marker = raw_dir / ".extracted_source"
+        already_extracted = (
+            marker.is_file()
+            and marker.read_text(encoding="utf-8").strip() == str(archive)
+            and any(raw_dir.iterdir())
+        )
+        if not already_extracted:
+            from data.download_data import extract_local_zip
+
+            extract_local_zip(archive, raw_dir, replace_smoke=True)
+            marker.write_text(str(archive), encoding="utf-8")
+            for split_csv in ("train.csv", "val.csv", "test.csv"):
+                stale = processed_dir / split_csv
+                if stale.is_file():
+                    stale.unlink()
+        return raw_dir
+
     if (not raw_dir.exists() or not any(raw_dir.iterdir())) and smoke_test:
         from data.download_data import create_smoke_test_dataset
 

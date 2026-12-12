@@ -569,9 +569,19 @@ def run_study(
     base_config_path: Path = DEFAULT_CONFIG_PATH,
     epochs_override: Optional[int] = None,
     smoke_test: bool = False,
+    data_dir: Optional[str] = None,
+    data_zip: Optional[str] = None,
 ) -> Any:
     """Dispatches a named development study under the requesting team member's name."""
     default_cfg = load_yaml(Path(base_config_path))
+    data_section = default_cfg.setdefault("data", {})
+    if data_dir:
+        if str(data_dir).lower().endswith(".zip"):
+            data_section["zip_path"] = str(data_dir)
+        else:
+            data_section["raw_dir"] = str(data_dir)
+    if data_zip:
+        data_section["zip_path"] = str(data_zip)
     ensure_raw_data(default_cfg, smoke_test=smoke_test)
     model_a_path = PROJECT_ROOT / "configs" / "model_a_custom_cnn.yaml"
     tuning_base = (
@@ -646,6 +656,18 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Generate synthetic smoke-test images if raw_dir is empty.",
     )
+    parser.add_argument(
+        "--data-dir",
+        type=str,
+        default=None,
+        help="Override raw dataset directory (or pass a .zip archive path).",
+    )
+    parser.add_argument(
+        "--data-zip",
+        type=str,
+        default=None,
+        help="Path to local PlantVillage/Mendeley .zip archive (e.g. Plant_leaf_diseases_dataset_with_augmentation.zip).",
+    )
     return parser
 
 
@@ -659,6 +681,8 @@ def main() -> None:
         base_config_path=args.base_config,
         epochs_override=args.epochs,
         smoke_test=args.smoke_test,
+        data_dir=args.data_dir,
+        data_zip=args.data_zip,
     )
 
 

@@ -170,11 +170,14 @@ Generate a quick local smoke-test dataset (all 38 classes) for immediate pipelin
 ```bash
 python data/download_data.py --source smoke-test
 ```
-Or download the full PlantVillage dataset from Kaggle or TFDS:
+Or extract a local PlantVillage/Mendeley `.zip` archive (automatically removing `Background_without_leaves` and normalizing folder names) or download via Kaggle / TFDS:
 ```bash
+python data/download_data.py --source zip --zip-path path/to/Plant_leaf_diseases_dataset_with_augmentation.zip
+# or via Kaggle / TFDS:
 python data/download_data.py --source kaggle
-# or: python data/download_data.py --source tfds
+python data/download_data.py --source tfds
 ```
+You can also pass `--data-zip path/to/Plant_leaf_diseases_dataset_with_augmentation.zip` directly to `src\experiments.py` or `src.train`.
 
 ### Step 2: Exploratory Data Analysis
 Open and execute [`notebooks/01_eda.ipynb`](notebooks/01_eda.ipynb) to inspect class imbalance, duplicates, image statistics, leakage verification, and generate `data/processed/{train,val,test}.csv`:

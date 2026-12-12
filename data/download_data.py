@@ -9,10 +9,17 @@ import argparse
 import shutil
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 
 import numpy as np
 from PIL import Image
+
+MENDELEY_CLASS_ALIASES = {
+    "Cherry___Powdery_mildew": "Cherry_(including_sour)___Powdery_mildew",
+    "Cherry___healthy": "Cherry_(including_sour)___healthy",
+}
+EXCLUDED_NON_LEAF_DIRS = {"Background_without_leaves"}
 
 PLANT_VILLAGE_CLASSES = [
     "Apple___Apple_scab", "Apple___Black_rot", "Apple___Cedar_apple_rust", "Apple___healthy",
@@ -61,22 +68,94 @@ def create_smoke_test_dataset(dest_dir: Path, samples_per_class: int = 10) -> No
     print(f"Smoke test dataset ready at {dest_dir} ({len(PLANT_VILLAGE_CLASSES) * samples_per_class} images total).")
 
 
+def _merge_move_dir(src_dir: Path, dst_dir: Path) -> None:
+    """Moves src_dir into dst_dir, merging files cleanly when dst_dir already exists."""
+    if not src_dir.is_dir():
+        return
+    if not dst_dir.exists():
+        shutil.move(str(src_dir), str(dst_dir))
+        return
+    for item in src_dir.iterdir():
+        target = dst_dir / item.name
+        if item.is_dir():
+            _merge_move_dir(item, target)
+        elif not target.exists():
+            shutil.move(str(item), str(target))
+    shutil.rmtree(src_dir, ignore_errors=True)
+
+
 def _flatten_nested_plantvillage_dir(dest_dir: Path) -> None:
-    """Flattens Kaggle's nested PlantVillage/ subdirectory if present after extraction."""
-    nested = dest_dir / "PlantVillage"
-    if not nested.is_dir():
+    """Flattens Kaggle's or Mendeley's nested root directory if present after extraction."""
+    candidate_names = [
+        "PlantVillage",
+        "Plant_leaf_diseases_dataset_with_augmentation",
+        "Plant_leaf_diseases_dataset_without_augmentation",
+    ]
+    top_dirs = [d for d in dest_dir.iterdir() if d.is_dir()]
+    nested = next((dest_dir / name for name in candidate_names if (dest_dir / name).is_dir()), None)
+    if nested is None and len(top_dirs) == 1 and top_dirs[0].name not in PLANT_VILLAGE_CLASSES:
+        inner_classes = [d for d in top_dirs[0].iterdir() if d.is_dir()]
+        if inner_classes:
+            nested = top_dirs[0]
+
+    if nested is None or not nested.is_dir():
         return
 
-    # Some archives extract PlantVillage/PlantVillage/<class_name>
-    inner_nested = nested / "PlantVillage"
+    # Some archives extract <root>/<root>/<class_name>
+    inner_nested = nested / nested.name
     source_root = inner_nested if inner_nested.is_dir() else nested
 
     for sub in source_root.iterdir():
         if sub.is_dir():
-            target = dest_dir / sub.name
-            if not target.exists():
-                shutil.move(str(sub), str(target))
+            _merge_move_dir(sub, dest_dir / sub.name)
     shutil.rmtree(nested, ignore_errors=True)
+
+
+def normalize_mendeley_folders(dest_dir: Path) -> None:
+    """Drops background-only folders and normalizes Mendeley class names to canonical labels."""
+    for excluded in EXCLUDED_NON_LEAF_DIRS:
+        excluded_dir = dest_dir / excluded
+        if excluded_dir.is_dir():
+            shutil.rmtree(excluded_dir, ignore_errors=True)
+            print(f"Removed non-leaf folder: {excluded}")
+
+    for alias, canonical in MENDELEY_CLASS_ALIASES.items():
+        alias_dir = dest_dir / alias
+        if alias_dir.is_dir():
+            _merge_move_dir(alias_dir, dest_dir / canonical)
+
+
+def extract_local_zip(zip_path: Path, dest_dir: Path, replace_smoke: bool = True) -> Path:
+    """Extracts a local PlantVillage/Mendeley zip archive and normalizes its 38 class folders."""
+    archive = Path(zip_path).expanduser().resolve()
+    if not archive.is_file():
+        raise FileNotFoundError(f"Dataset zip archive not found: {archive}")
+
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    if replace_smoke:
+        removed_smoke = 0
+        for smoke_file in dest_dir.rglob("smoke_*.png"):
+            smoke_file.unlink()
+            removed_smoke += 1
+        for d in sorted((p for p in dest_dir.iterdir() if p.is_dir()), key=lambda p: p.name):
+            if not any(d.iterdir()):
+                d.rmdir()
+        if removed_smoke:
+            print(f"Removed {removed_smoke} placeholder smoke-test images before extraction.")
+
+    print(f"Extracting local dataset zip: {archive} -> {dest_dir}")
+    dest_root = dest_dir.resolve()
+    with zipfile.ZipFile(archive, "r") as zf:
+        for member in zf.infolist():
+            member_path = (dest_root / member.filename).resolve()
+            if not str(member_path).startswith(str(dest_root)):
+                raise ValueError(f"Unsafe zip path detected: {member.filename}")
+        zf.extractall(dest_root)
+
+    _flatten_nested_plantvillage_dir(dest_dir)
+    normalize_mendeley_folders(dest_dir)
+    print(f"Extraction and folder normalization complete at {dest_dir}")
+    return dest_dir
 
 
 def download_kaggle(dest_dir: Path) -> None:
@@ -151,21 +230,32 @@ def verify_dataset(dest_dir: Path) -> bool:
 
 
 def main() -> None:
-    """CLI entry point for dataset acquisition (Kaggle/TFDS/smoke-test) and verification."""
+    """CLI entry point for dataset acquisition (Kaggle/TFDS/local zip/smoke-test) and verification."""
     parser = argparse.ArgumentParser(description="PlantVillage Data Download and Verification")
     parser.add_argument("--dest", type=str, default="data/raw/plantvillage", help="Destination path for raw images")
     parser.add_argument(
         "--source",
-        choices=["kaggle", "tfds", "smoke-test", "verify"],
+        choices=["kaggle", "tfds", "zip", "smoke-test", "verify"],
         default="smoke-test",
-        help="Data source mode: kaggle, tfds, smoke-test, or verify",
+        help="Data source mode: kaggle, tfds, zip, smoke-test, or verify",
+    )
+    parser.add_argument(
+        "--zip-path",
+        type=str,
+        default=None,
+        help="Path to local dataset archive (e.g. Plant_leaf_diseases_dataset_with_augmentation.zip) when using --source zip",
     )
     parser.add_argument("--samples-per-class", type=int, default=10, help="Samples per class for smoke-test")
 
     args = parser.parse_args()
     dest_path = Path(args.dest)
 
-    if args.source == "kaggle":
+    if args.source == "zip":
+        if not args.zip_path:
+            raise ValueError("--zip-path is required when --source zip is selected.")
+        extract_local_zip(Path(args.zip_path), dest_path)
+        verify_dataset(dest_path)
+    elif args.source == "kaggle":
         download_kaggle(dest_path)
         verify_dataset(dest_path)
     elif args.source == "tfds":

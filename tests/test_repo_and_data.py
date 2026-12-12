@@ -11,6 +11,7 @@ import json
 import py_compile
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 import numpy as np
@@ -216,6 +217,34 @@ class TestSmokeDataAcquisition(unittest.TestCase):
             self.assertTrue((dest / "Tomato___healthy" / "img.png").is_file())
             self.assertFalse((dest / "PlantVillage").exists())
 
+    def test_extract_mendeley_zip_normalizes_classes_and_drops_background(self):
+        from data.download_data import extract_local_zip
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            dest = tmp_path / "raw_plantvillage"
+            create_smoke_test_dataset(dest, samples_per_class=1)
+
+            staging = tmp_path / "staging" / "Plant_leaf_diseases_dataset_with_augmentation"
+            for folder in ("Tomato___healthy", "Cherry___healthy", "Background_without_leaves"):
+                (staging / folder).mkdir(parents=True, exist_ok=True)
+                Image.fromarray(np.full((16, 16, 3), 128, dtype=np.uint8)).save(staging / folder / "leaf.jpg")
+
+            zip_file = tmp_path / "Plant_leaf_diseases_dataset_with_augmentation.zip"
+            with zipfile.ZipFile(zip_file, "w") as zf:
+                for p in (tmp_path / "staging").rglob("*"):
+                    if p.is_file():
+                        zf.write(p, p.relative_to(tmp_path / "staging"))
+
+            extract_local_zip(zip_file, dest, replace_smoke=True)
+            self.assertEqual(list(dest.rglob("smoke_*.png")), [])
+            self.assertFalse((dest / "Plant_leaf_diseases_dataset_with_augmentation").exists())
+            self.assertFalse((dest / "Background_without_leaves").exists())
+            self.assertFalse((dest / "Cherry___healthy").exists())
+            self.assertTrue((dest / "Cherry_(including_sour)___healthy" / "leaf.jpg").is_file())
+            self.assertTrue((dest / "Tomato___healthy" / "leaf.jpg").is_file())
+            self.assertTrue(verify_dataset(dest))
+
 
 @unittest.skipUnless(HAS_PANDAS and HAS_SKLEARN, "pandas and scikit-learn required")
 class TestDataPipelineAndLeakage(unittest.TestCase):
@@ -302,9 +331,14 @@ class TestDataPipelineAndLeakage(unittest.TestCase):
         self.assertEqual(resolve_default_author("lr", "Custom Author"), "Custom Author")
 
         parser = _build_arg_parser()
-        parsed = parser.parse_args(["--author", "Khaled Mohamed Ahmed", "--study", "baselines"])
+        parsed = parser.parse_args([
+            "--author", "Khaled Mohamed Ahmed",
+            "--study", "baselines",
+            "--data-zip", "Plant_leaf_diseases_dataset_with_augmentation.zip",
+        ])
         self.assertEqual(parsed.author, "Khaled Mohamed Ahmed")
         self.assertEqual(parsed.study, "baselines")
+        self.assertEqual(parsed.data_zip, "Plant_leaf_diseases_dataset_with_augmentation.zip")
         self.assertIn("multiseed", ALL_STUDIES)
         self.assertIn("dev_eval", ALL_STUDIES)
 
