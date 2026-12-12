@@ -431,6 +431,11 @@ def run_baselines_study(
         if baseline_csv is not None
         else PROJECT_ROOT / "experiments" / "baseline_comparison.csv"
     )
+    baseline_plot = (
+        None
+        if baseline_csv is not None
+        else CURVES_DIR / "baseline_comparison.png"
+    )
     baseline_df = run_baselines(
         train_csv=train_csv,
         eval_csv=val_csv,
@@ -438,6 +443,7 @@ def run_baselines_study(
         pixel_size=32,
         random_state=int(default_cfg.get("random_seed", 42)),
         split_label="Validation",
+        plot_path=baseline_plot,
     )
 
     num_classes = int(data_cfg.get("num_classes", 38))
