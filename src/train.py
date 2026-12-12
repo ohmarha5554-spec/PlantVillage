@@ -24,8 +24,9 @@ from typing import Any, Dict, List, Optional
 
 import matplotlib.pyplot as plt
 import numpy as np
+import pandas as pd
 import yaml
-from sklearn.metrics import f1_score
+from sklearn.metrics import classification_report, f1_score, recall_score
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
@@ -404,6 +405,29 @@ def train_single_run(
     val_pred = np.argmax(val_probs, axis=1)
     val_true = np.asarray(val_gen.classes)
     val_macro_f1 = float(f1_score(val_true, val_pred, average="macro", zero_division=0))
+    val_macro_recall = float(recall_score(val_true, val_pred, average="macro", zero_division=0))
+
+    per_class_report = classification_report(
+        val_true,
+        val_pred,
+        labels=list(range(num_classes)),
+        target_names=class_names,
+        output_dict=True,
+        zero_division=0,
+    )
+    per_class_rows = [
+        {
+            "class_name": cls_name,
+            "precision": round(float(per_class_report[cls_name]["precision"]), 4),
+            "recall": round(float(per_class_report[cls_name]["recall"]), 4),
+            "f1": round(float(per_class_report[cls_name]["f1-score"]), 4),
+            "support": int(per_class_report[cls_name]["support"]),
+        }
+        for cls_name in class_names
+    ]
+    per_class_csv = Path("experiments") / f"{exp_name}_seed{seed}_per_class_val.csv"
+    per_class_csv.parent.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame(per_class_rows).to_csv(per_class_csv, index=False)
 
     best_epoch = int(np.argmin(history.history.get("val_loss", [0.0])))
     train_loss = float(history.history["loss"][best_epoch])
@@ -413,7 +437,8 @@ def train_single_run(
 
     print(
         f"Validation Loss: {val_loss:.4f} | Validation Accuracy: {val_acc:.4f} | "
-        f"Validation Macro-F1: {val_macro_f1:.4f} | Time: {training_time_sec}s"
+        f"Validation Macro-F1: {val_macro_f1:.4f} | Macro-Recall: {val_macro_recall:.4f} | "
+        f"Time: {training_time_sec}s"
     )
 
     log_file = Path(output_cfg.get("experiments_log_path", "experiments/experiment_log.csv"))
@@ -456,6 +481,8 @@ def train_single_run(
         "val_loss": val_loss,
         "val_accuracy": val_acc,
         "val_macro_f1": val_macro_f1,
+        "val_macro_recall": val_macro_recall,
+        "per_class_val_csv": str(per_class_csv),
         "history": history.history,
         "model": model,
     }
@@ -521,6 +548,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
 
 
 def main() -> None:
+    """CLI entry point for single-seed, multi-seed, and --reproduce training."""
     parser = _build_arg_parser()
     args = parser.parse_args()
 

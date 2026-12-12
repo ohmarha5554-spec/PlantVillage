@@ -81,3 +81,30 @@ Input (224x224x3)
 | Model C non-trainable | — | 13,618,048 | Reported by Keras |
 
 Model C's trainable split (`11,038,246 = 1,068,582` head `+ 9,969,664` unfrozen ResNet-50 convolutional weights) depends on which layers in the top 25 layers of ResNet-50 are `Conv2D` vs `BatchNormalization` (kept frozen for fine-tuning stability) and is verified automatically at runtime via `src.models.compute_hand_parameter_counts(model)`.
+
+### Model B & Model C Layer-by-Layer Output Shapes
+
+| Layer | Output Shape | Formula | Hand-Computed Params | Model B Trainable | Model C Trainable |
+|---|---|---|---:|---:|---:|
+| `input_image` (InputLayer) | `(None, 224, 224, 3)` | `0` | 0 | 0 | 0 |
+| `resnet50_preprocess` (`ImageNetPreprocessLayer`) | `(None, 224, 224, 3)` | `0` (RGB→BGR − means) | 0 | 0 | 0 |
+| `resnet50` (Functional Submodel, 175 layers) | `(None, 7, 7, 2048)` | ImageNet backbone sum | 23,587,712 | 0 | 9,969,664 |
+| `global_average_pooling` (GAP2D) | `(None, 2048)` | `0` | 0 | 0 | 0 |
+| `classifier_dense` (Dense, ReLU) | `(None, 512)` | `(2048 * 512) + 512` | 1,049,088 | 1,049,088 | 1,049,088 |
+| `classifier_dropout` (Dropout, `p=0.5`) | `(None, 512)` | `0` | 0 | 0 | 0 |
+| `predictions` (Dense, Softmax) | `(None, 38)` | `(512 * 38) + 38` | 19,494 | 19,494 | 19,494 |
+| **Model B / C Total** | — | Sum of all layers | **24,656,294** | **1,068,582** | **11,038,246** |
+
+---
+
+## 3. Architectural Design Choice Justifications (Section 3.4)
+
+| Design Choice | Justification (1–2 Sentences) |
+|---|---|
+| **ReLU Activation (`relu`)** | Prevents vanishing gradients across deep convolutional and dense layers while enforcing sparse, non-negative activations at low computational cost. |
+| **Softmax Output + Categorical Cross-Entropy** | Converts 38 class logits into a calibrated mutually exclusive probability distribution (`∑ p_c = 1`), where `categorical_crossentropy` directly penalizes confident wrong diagnoses. |
+| **`3×3` Convolutions + `padding="same"`** | Captures fine leaf spot and blight lesion textures with minimal parameter count (`9 × C_in` per filter) while preserving boundary spatial resolution across blocks. |
+| **`2×2` MaxPooling2D + `GlobalAveragePooling2D`** | Progressively halves spatial dimensions for translation invariance, and GAP collapses `14×14×256` / `7×7×2048` feature maps to `256` / `2048` features without millions of `Flatten` weights. |
+| **He Normal Init + BatchNormalization (`use_bias=False`)** | Scales initial weights specifically for ReLU variance preservation and stabilizes internal activations per mini-batch, making redundant conv biases unnecessary. |
+| **Dense `512` Head + `Dropout(0.5)` + Early Stopping** | Balances representational capacity for 38 fine-grained classes against overfitting (`Dense 256` vs `1024` ablation) while randomly zeroing 50% of head activations during training. |
+| **Freezing BatchNorm in Model C (`lr=5e-5`)** | Adapts high-level ResNet-50 convolutional filters to leaf pathology with a small learning rate while preserving ImageNet running mean/variance statistics for stability. |

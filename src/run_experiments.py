@@ -156,6 +156,7 @@ def run_ablation_suite(
     """
     configs_dir = Path("configs")
     ablation_specs = [
+        ("ABL_REF_MODEL_A", "configs/model_a_custom_cnn.yaml", "Khaled Mohamed Ahmed", "Ablation reference: Model A with aug + class weights"),
         ("ABL_AUG_OFF", "configs/ablation_no_augmentation.yaml", "Adham Mohamed Waheed", "Ablation: no augmentation"),
         ("ABL_CW_OFF", "configs/ablation_no_class_weights.yaml", "Adham Mohamed Waheed", "Ablation: no class weights"),
         ("ABL_DROP_OFF", "configs/ablation_no_dropout.yaml", "Nouran Reda Moustafa", "Ablation: no dropout (p=0.0)"),
@@ -164,13 +165,30 @@ def run_ablation_suite(
     ]
 
     results: List[Dict[str, Any]] = []
+    per_class_paths: Dict[str, str] = {}
     for run_id, cfg_path, author, note in ablation_specs:
         path = Path(cfg_path)
         cfg = _merge_config(default_cfg, _load_yaml(path)) if path.is_file() else copy.deepcopy(default_cfg)
         if epochs_override is not None:
             cfg.setdefault("training", {})["epochs"] = epochs_override
         res = train_single_run(cfg, seed=42, author=author, run_id=run_id, notes=note)
+        if res.get("per_class_val_csv"):
+            per_class_paths[run_id] = str(res["per_class_val_csv"])
         results.append({k: v for k, v in res.items() if k not in ("history", "model")})
+
+    if "ABL_REF_MODEL_A" in per_class_paths and "ABL_CW_OFF" in per_class_paths:
+        with_cw = pd.read_csv(per_class_paths["ABL_REF_MODEL_A"])
+        without_cw = pd.read_csv(per_class_paths["ABL_CW_OFF"])
+        merged = with_cw[["class_name", "support", "recall"]].merge(
+            without_cw[["class_name", "recall"]],
+            on="class_name",
+            suffixes=("_with_cw", "_no_cw"),
+        )
+        merged["recall_delta"] = (merged["recall_with_cw"] - merged["recall_no_cw"]).round(4)
+        merged = merged.sort_values(["support", "recall_delta"], ascending=[True, False])
+        recall_cmp_path = Path("experiments/class_weights_per_class_recall_comparison.csv")
+        merged.to_csv(recall_cmp_path, index=False)
+        print(f"Saved per-class recall comparison to {recall_cmp_path}")
 
     summary_df = pd.DataFrame(results)
     out_csv = Path("experiments/ablation_summary.csv")
@@ -181,6 +199,7 @@ def run_ablation_suite(
 
 
 def main() -> None:
+    """CLI entry point for running tuning and ablation suites."""
     parser = argparse.ArgumentParser(description="Run systematic tuning and ablation studies")
     parser.add_argument("--suite", choices=["tuning", "ablations", "all"], default="all")
     parser.add_argument("--base-config", type=Path, default=Path("configs/default_config.yaml"))

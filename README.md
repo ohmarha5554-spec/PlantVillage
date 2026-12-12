@@ -76,7 +76,8 @@ PlantVillage/
 ├── report/                                  # [Omar Hany Adel (Coordinator) & All Team] Technical report PDF, slides & param counts
 │   ├── README.md                            # [All Team] Report outline & contribution table
 │   ├── param_count.md                       # [Nouran Reda Moustafa | 24100658] Hand-computed parameter counts (Models A, B, C)
-│   └── AIE231_PlantVillage_Report.pdf       # [All Team] 9-page IEEE technical report PDF
+│   ├── AIE231_PlantVillage_Report.pdf       # [All Team] 9-page IEEE technical report PDF (plus References on p. 10)
+│   └── AIE231_PlantVillage_Slides.pdf       # [All Team] 12-slide 16:9 Week 14 presentation deck PDF
 └── tests/                                   # Unit tests covering repo integrity, data leakage, models, GradientTape & inference
     ├── test_repo_and_data.py                # [Omar Hany Adel & Adham Mohamed Waheed]
     └── test_models_and_pipeline.py          # [Khaled Mohamed, Nouran Reda & Mohamed Yasser]
@@ -193,7 +194,7 @@ Train Model B (Frozen ResNet-50) or Model C (Fine-tuned ResNet-50 across 3 seeds
 python -m src.train --config configs/model_b_transfer.yaml --author "Nouran Reda Moustafa"
 python -m src.train --config configs/model_c_finetune.yaml --multi-seed --author "Omar Hany Adel"
 ```
-Run the automated tuning and 4-ablation experiment suite:
+Run the automated tuning and 4-ablation experiment suite (also generating per-class validation recall CSVs and `experiments/class_weights_per_class_recall_comparison.csv`):
 ```bash
 python -m src.run_experiments --suite all
 ```

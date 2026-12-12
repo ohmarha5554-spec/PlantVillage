@@ -606,6 +606,7 @@ def _parse_compare_models(items: Optional[List[str]]) -> Dict[str, str]:
 
 
 def main() -> None:
+    """CLI entry point for held-out test evaluation and per-model error analysis."""
     parser = argparse.ArgumentParser(description="PlantVillage Test-Set Evaluation Script")
     parser.add_argument("--model", type=str, default="models/plant_disease_model.keras", help="Path to trained model (or 'none')")
     parser.add_argument("--test-csv", type=str, default="data/processed/test.csv", help="Path to test CSV")

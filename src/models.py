@@ -119,6 +119,7 @@ try:
             self.input_scale = float(input_scale)
 
         def call(self, inputs):
+            """Scales inputs, swaps RGB to BGR, and subtracts ImageNet channel means."""
             x = _tf_mod.cast(inputs, _tf_mod.float32) * self.input_scale
             # RGB -> BGR
             x = _tf_mod.reverse(x, axis=[-1])
@@ -126,6 +127,7 @@ try:
             return x - means
 
         def get_config(self) -> Dict[str, Any]:
+            """Returns serializable layer configuration for Keras model saving/loading."""
             config = super().get_config()
             config.update({"input_scale": self.input_scale})
             return config

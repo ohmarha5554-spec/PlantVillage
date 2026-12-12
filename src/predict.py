@@ -153,6 +153,7 @@ def predict(
 
 
 def main() -> None:
+    """CLI entry point for single-image leaf disease inference."""
     parser = argparse.ArgumentParser(description="PlantVillage Inference Script")
     parser.add_argument("--image", type=str, required=True, help="Path to leaf image")
     parser.add_argument("--model", type=str, default="models/plant_disease_model.keras", help="Path to saved model")

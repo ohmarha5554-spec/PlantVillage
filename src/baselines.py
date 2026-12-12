@@ -226,6 +226,7 @@ def run_baselines(
 
 
 def main() -> None:
+    """CLI entry point for running majority and logistic regression baselines."""
     parser = argparse.ArgumentParser(
         description="Compare majority and logistic-regression baselines with a saved neural model."
     )

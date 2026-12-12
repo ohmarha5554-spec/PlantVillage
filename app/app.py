@@ -178,6 +178,7 @@ def load_predictor(model_path_str: str):
             self.class_names = PLANT_VILLAGE_CLASSES
 
         def predict(self, image_input, top_k=5):
+            """Produces deterministic synthetic top-k predictions for demo fallback mode."""
             start = time.perf_counter()
             arr = np.asarray(image_input.convert("RGB").resize((64, 64)), dtype=np.int64)
             seed = int(arr.sum()) % (2**31)
@@ -213,6 +214,7 @@ def load_predictor(model_path_str: str):
 
 
 def main() -> None:
+    """Launches the Streamlit leaf screening and evaluation dashboard."""
     st.markdown('<div class="main-header">🌿 PlantVillage Leaf Disease Classifier</div>', unsafe_allow_html=True)
     st.markdown(
         '<div class="sub-header">Deep Learning-Powered Agronomic Screening across 38 Plant Conditions</div>',

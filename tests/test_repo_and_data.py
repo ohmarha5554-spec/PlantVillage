@@ -4,6 +4,7 @@ Owners: Omar Hany Adel (24100597 — Tech Lead, repo & config integrity)
         & Adham Mohamed Waheed (24100500 — Data Engineer, smoke-test, dedup & leakage tests)
 """
 
+import ast
 import csv
 import importlib.util
 import json
@@ -61,6 +62,7 @@ class TestRepositoryIntegrity(unittest.TestCase):
             "report/README.md",
             "report/param_count.md",
             "report/AIE231_PlantVillage_Report.pdf",
+            "report/AIE231_PlantVillage_Slides.pdf",
         ]
         for rel in required:
             self.assertTrue((REPO_ROOT / rel).exists(), f"Missing required file: {rel}")
@@ -95,6 +97,31 @@ class TestRepositoryIntegrity(unittest.TestCase):
                 r"(from\s+src\.|import\s+src\.)",
                 f"Notebook {nb_path.name} must import modular code from src/",
             )
+
+    def test_public_symbols_have_docstrings(self):
+        targets = sorted((REPO_ROOT / "src").glob("*.py")) + [
+            REPO_ROOT / "data" / "download_data.py",
+            REPO_ROOT / "app" / "app.py",
+        ]
+        missing = []
+        for py_path in targets:
+            tree = ast.parse(py_path.read_text(encoding="utf-8"), filename=str(py_path))
+            if ast.get_docstring(tree) is None:
+                missing.append(f"{py_path.relative_to(REPO_ROOT)}::<module>")
+            for node in tree.body:
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    if node.name.startswith("_"):
+                        continue
+                    if ast.get_docstring(node) is None:
+                        missing.append(f"{py_path.relative_to(REPO_ROOT)}::{node.name}")
+                    if isinstance(node, ast.ClassDef):
+                        for item in node.body:
+                            if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and not item.name.startswith("_"):
+                                if ast.get_docstring(item) is None:
+                                    missing.append(
+                                        f"{py_path.relative_to(REPO_ROOT)}::{node.name}.{item.name}"
+                                    )
+        self.assertEqual(missing, [], f"Missing docstrings: {missing}")
 
     def test_no_duplicate_root_artifacts(self):
         removed = [

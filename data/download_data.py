@@ -151,6 +151,7 @@ def verify_dataset(dest_dir: Path) -> bool:
 
 
 def main() -> None:
+    """CLI entry point for dataset acquisition (Kaggle/TFDS/smoke-test) and verification."""
     parser = argparse.ArgumentParser(description="PlantVillage Data Download and Verification")
     parser.add_argument("--dest", type=str, default="data/raw/plantvillage", help="Destination path for raw images")
     parser.add_argument(
