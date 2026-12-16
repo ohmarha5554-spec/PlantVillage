@@ -6,11 +6,11 @@ Coordinator: Omar Hany Adel (24100597) — Role 1: Tech Lead
 All runs use the DEVELOPMENT set (train/val splits) only and are logged in experiments/experiment_log.csv
 
 Omar Hany Adel (Role 1: Tech Lead — 3-seed Model C final development stability)
-python src\experiments.py --author "Omar Hany Adel" --study multiseed
 
 Adham Mohamed Waheed (Role 2: Data Engineer — Augmentation & Class-Weight ablations)
 python src\experiments.py --author "Adham Mohamed Waheed" --study augmentation
 python src\experiments.py --author "Adham Mohamed Waheed" --study class_weights
+python src\experiments.py --author "Omar Hany Adel" --study multiseed
 
 Khaled Mohamed Ahmed (Role 3: Baseline & Analysis Engineer — Baselines & Model A CNN)
 python src\experiments.py --author "Khaled Mohamed Ahmed" --study baselines
