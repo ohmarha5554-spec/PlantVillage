@@ -605,6 +605,164 @@ def _parse_compare_models(items: Optional[List[str]]) -> Dict[str, str]:
     return parsed
 
 
+PLANTDOC_TO_PLANTVILLAGE: Dict[str, str] = {
+    "apple scab leaf": "Apple___Apple_scab",
+    "apple leaf": "Apple___healthy",
+    "apple rust leaf": "Apple___Cedar_apple_rust",
+    "bell_pepper leaf spot": "Pepper,_bell___Bacterial_spot",
+    "bell pepper leaf spot": "Pepper,_bell___Bacterial_spot",
+    "bell_pepper leaf": "Pepper,_bell___healthy",
+    "bell pepper leaf": "Pepper,_bell___healthy",
+    "blueberry leaf": "Blueberry___healthy",
+    "cherry leaf": "Cherry_(including_sour)___healthy",
+    "corn gray leaf spot": "Corn_(maize)___Cercospora_leaf_spot Gray_leaf_spot",
+    "corn leaf blight": "Corn_(maize)___Northern_Leaf_Blight",
+    "corn rust leaf": "Corn_(maize)___Common_rust_",
+    "grape leaf black rot": "Grape___Black_rot",
+    "grape leaf": "Grape___healthy",
+    "peach leaf": "Peach___healthy",
+    "potato leaf early blight": "Potato___Early_blight",
+    "potato leaf late blight": "Potato___Late_blight",
+    "potato leaf": "Potato___healthy",
+    "raspberry leaf": "Raspberry___healthy",
+    "soyabean leaf": "Soybean___healthy",
+    "soybean leaf": "Soybean___healthy",
+    "squash powdery mildew leaf": "Squash___Powdery_mildew",
+    "strawberry leaf": "Strawberry___healthy",
+    "tomato early blight leaf": "Tomato___Early_blight",
+    "tomato septoria leaf spot": "Tomato___Septoria_leaf_spot",
+    "tomato leaf bacterial spot": "Tomato___Bacterial_spot",
+    "tomato leaf late blight": "Tomato___Late_blight",
+    "tomato leaf mosaic virus": "Tomato___Tomato_mosaic_virus",
+    "tomato leaf yellow virus": "Tomato___Tomato_Yellow_Leaf_Curl_Virus",
+    "tomato leaf": "Tomato___healthy",
+    "tomato mold leaf": "Tomato___Leaf_Mold",
+    "tomato two spotted spider mites leaf": "Tomato___Spider_mites Two-spotted_spider_mite",
+}
+
+
+def map_external_label_to_plantvillage(raw_label: str, class_names: List[str]) -> Optional[str]:
+    """Maps a second-dataset folder name (e.g. PlantDoc) to a canonical PlantVillage label."""
+    if raw_label in class_names:
+        return raw_label
+
+    normalized_lookup = {re.sub(r"[\s_]+", " ", c.replace("___", " ")).strip().lower(): c for c in class_names}
+    key = raw_label.strip().lower()
+    if key in PLANTDOC_TO_PLANTVILLAGE:
+        candidate = PLANTDOC_TO_PLANTVILLAGE[key]
+        if candidate in class_names:
+            return candidate
+
+    spaced = re.sub(r"[\s_]+", " ", raw_label.replace("___", " ")).strip().lower()
+    if spaced in PLANTDOC_TO_PLANTVILLAGE and PLANTDOC_TO_PLANTVILLAGE[spaced] in class_names:
+        return PLANTDOC_TO_PLANTVILLAGE[spaced]
+    return normalized_lookup.get(spaced)
+
+
+def scan_external_dataset(
+    external_dir: str | Path,
+    class_names: List[str],
+    max_samples: Optional[int] = None,
+) -> pd.DataFrame:
+    """Scans an external generalization dataset (e.g. PlantDoc) and aligns labels to PlantVillage."""
+    root = Path(external_dir)
+    for sub_candidate in ("test", "TEST", "val", "PlantDoc-Dataset/test"):
+        sub = root / sub_candidate
+        if sub.is_dir():
+            root = sub
+            break
+
+    if not root.is_dir():
+        raise FileNotFoundError(f"External evaluation directory not found: {external_dir}")
+
+    rows: List[Dict[str, Any]] = []
+    skipped_dirs: List[str] = []
+    for cls_dir in sorted(p for p in root.iterdir() if p.is_dir()):
+        mapped = map_external_label_to_plantvillage(cls_dir.name, class_names)
+        if mapped is None:
+            skipped_dirs.append(cls_dir.name)
+            continue
+        for img_path in sorted(cls_dir.glob("*.*")):
+            if img_path.suffix.lower() in (".jpg", ".jpeg", ".png", ".bmp", ".webp"):
+                rows.append({
+                    "filepath": str(img_path.resolve()),
+                    "label": mapped,
+                    "external_raw_label": cls_dir.name,
+                })
+
+    if skipped_dirs:
+        print(f"Skipped {len(skipped_dirs)} unmapped external class folders: {skipped_dirs}")
+    df = pd.DataFrame(rows)
+    if max_samples is not None and max_samples > 0 and len(df) > max_samples:
+        df = df.iloc[: int(max_samples)].reset_index(drop=True)
+    return df
+
+
+def evaluate_external_dataset(
+    model_path: str | Path = "models/plant_disease_model.keras",
+    external_dir: str | Path = "data/external/plantdoc",
+    class_names_path: str | Path = "models/class_names.json",
+    output_dir: str | Path = "experiments/external_evaluation",
+    reference_test_metrics_path: Optional[str | Path] = "experiments/evaluation/test_metrics.json",
+    batch_size: int = 32,
+    max_samples: Optional[int] = None,
+) -> Dict[str, Any]:
+    """Evaluates a trained model on a second field dataset (e.g. PlantDoc) to quantify domain shift."""
+    out_dir = Path(output_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    with open(class_names_path, "r", encoding="utf-8") as f:
+        class_names = json.load(f)
+
+    ext_df = scan_external_dataset(external_dir, class_names=class_names, max_samples=max_samples)
+    if ext_df.empty:
+        raise ValueError(f"No mapped images found under external dataset directory: {external_dir}")
+
+    model_file = Path(model_path)
+    y_true, y_pred_probs, avg_infer_ms, model_size_mb = _predict_keras_checkpoint(
+        model_file=model_file,
+        test_df=ext_df,
+        class_names=class_names,
+        batch_size=batch_size,
+    )
+    payload = evaluate_model_predictions(
+        y_true=y_true,
+        y_pred_probs=y_pred_probs,
+        eval_df=ext_df,
+        class_names=class_names,
+        out_dir=out_dir,
+        model_label=f"{model_file.stem} (External Domain)",
+        avg_infer_ms=avg_infer_ms,
+        model_size_mb=model_size_mb,
+    )
+    payload["external_dataset"] = str(external_dir)
+    payload["external_samples"] = int(len(ext_df))
+    payload["external_mapped_classes"] = int(ext_df["label"].nunique())
+    with open(out_dir / "test_metrics.json", "w", encoding="utf-8") as f:
+        json.dump(payload, f, indent=2)
+
+    domain_rows = [{
+        "domain": "External Field Dataset (Generalization)",
+        "samples": int(len(ext_df)),
+        "mapped_classes": int(ext_df["label"].nunique()),
+        "accuracy": round(float(payload["accuracy"]), 4),
+        "macro_f1": round(float(payload["macro_f1"]), 4),
+        "macro_recall": round(float(payload["macro_recall"]), 4),
+    }]
+    if reference_test_metrics_path and Path(reference_test_metrics_path).is_file():
+        in_dom = json.loads(Path(reference_test_metrics_path).read_text(encoding="utf-8"))
+        domain_rows.insert(0, {
+            "domain": "PlantVillage Held-Out Test (In-Domain)",
+            "samples": -1,
+            "mapped_classes": len(class_names),
+            "accuracy": round(float(in_dom.get("accuracy", 0.0)), 4),
+            "macro_f1": round(float(in_dom.get("macro_f1", 0.0)), 4),
+            "macro_recall": round(float(in_dom.get("macro_recall", 0.0)), 4),
+        })
+    pd.DataFrame(domain_rows).to_csv(out_dir / "domain_shift_summary.csv", index=False)
+    print(f"Saved cross-domain generalization summary to {out_dir / 'domain_shift_summary.csv'}")
+    return payload
+
+
 def main() -> None:
     """CLI entry point for held-out test evaluation and per-model error analysis."""
     parser = argparse.ArgumentParser(description="PlantVillage Test-Set Evaluation Script")
@@ -627,7 +785,23 @@ def main() -> None:
         default=None,
         help="Optional additional checkpoints as label=path (e.g. model_a=models/model_a.keras)",
     )
+    parser.add_argument(
+        "--external-dataset",
+        type=str,
+        default=None,
+        help="Optional second dataset folder (e.g. data/external/plantdoc) to evaluate out-of-domain generalization",
+    )
     args = parser.parse_args()
+
+    if args.external_dataset:
+        evaluate_external_dataset(
+            model_path=args.model,
+            external_dir=args.external_dataset,
+            class_names_path=args.class_names,
+            output_dir=str(Path("experiments/external_evaluation") if args.output_dir == "experiments/evaluation" else args.output_dir),
+            batch_size=args.batch_size,
+        )
+        return
 
     evaluate_test_set(
         model_path=args.model,

@@ -32,8 +32,10 @@ Smallholder farmers and agricultural extension officers need an affordable, fast
 PlantVillage/
 ├── README.md                                # [Omar Hany Adel | 24100597] Problem, dataset links, results table, reproducibility & run guide
 ├── requirements.txt                         # [Omar Hany Adel | 24100597] Exact pinned package versions (Python 3.11)
+├── requirements-demo.txt                    # [Mohamed Yasser Mohamed | 24100631] Lightweight Streamlit Cloud deploy requirements
 ├── pytest.ini                               # [Omar Hany Adel | 24100597] Pytest root configuration (testpaths = tests)
-├── .github/workflows/ci.yml                 # [Omar Hany Adel | 24100597] Continuous integration unit-test workflow
+├── .streamlit/config.toml                   # [Mohamed Yasser Mohamed | 24100631] Streamlit Community Cloud config & theme
+├── .github/workflows/ci.yml                 # [Omar Hany Adel | 24100597] CI running 28 unittest + pytest checks on Ubuntu
 ├── configs/                                 # One YAML file per experiment / ablation configuration
 │   ├── default_config.yaml                  # [Omar Hany Adel | 24100597] Base configuration & multi-seed settings (42, 123, 999)
 │   ├── model_a_custom_cnn.yaml              # [Khaled Mohamed Ahmed | 24100541] Model A (Custom CNN) config
@@ -62,8 +64,9 @@ PlantVillage/
 │   ├── train.py                             # [Omar Hany Adel | 24100597] Training entry point, callbacks, logging, 3-seed & --reproduce
 │   ├── experiments.py                       # [Shahd Emad Eldeen Mossad | 24100568] Per-author development study CLI (--author / --study)
 │   ├── run_experiments.py                   # [Shahd Emad Eldeen Mossad | 24100568] Backward-compatible --suite runner delegating to src.experiments
-│   ├── evaluate.py                          # [Mohamed Yasser Mohamed | 24100631] Per-model CM, OvR ROC-AUC & >=20 error analysis
-│   └── predict.py                           # [Mohamed Yasser Mohamed | 24100631] Inference CLI/function with latency & model size
+│   ├── evaluate.py                          # [Mohamed Yasser Mohamed | 24100631] Per-model CM, OvR ROC-AUC, >=20 errors & PlantDoc eval
+│   ├── optimize.py                          # [Mohamed Yasser & Omar Hany] Bonus TFLite FP32/FP16/INT8 size & latency benchmark
+│   └── predict.py                           # [Mohamed Yasser Mohamed | 24100631] Unified .keras / .tflite inference CLI & API
 ├── experiments/                             # [Shahd Emad Eldeen Mossad | 24100568] Experiment tracking logs, curves & evaluations
 │   ├── experiment_log.csv                   # [Shahd Emad Eldeen Mossad & Omar Hany Adel] Unified run log with all required columns
 │   ├── baseline_comparison.csv              # [Khaled Mohamed Ahmed | 24100541] Validation metrics for Majority & LogReg baselines
@@ -265,6 +268,18 @@ pytest -v
 
 ### Step 8: One-Click Full GPU Pipeline (Google Colab T4)
 If running on Windows without local CUDA/TensorFlow support, open [`notebooks/06_colab_full_pipeline.ipynb`](notebooks/06_colab_full_pipeline.ipynb) in Google Colab (GPU T4) to execute dataset acquisition (`54,305` images / `38,008` train / `8,146` val / `8,151` test), Model A, all ablation studies, 3-seed Model C (`42, 123, 999`), and full `--all-models --include-baselines` test-set evaluation + failure-case CSVs end-to-end.
+
+### Step 9: Bonus Engineering Tracks (Model Optimization, Cross-Domain PlantDoc & Cloud Deploy)
+- **Model-Size & Latency Optimization (`src/optimize.py`):** Export FP32, Float16, and Dynamic-Range / Calibrated INT8 `.tflite` models and measure disk footprint reduction, ms/image latency, and Macro-F1 retention:
+  ```bash
+  python -m src.optimize --model models/plant_disease_model.keras --test-csv data/processed/test.csv --train-csv data/processed/train.csv
+  ```
+- **Second-Dataset Generalization (`PlantDoc`):** Acquire public field-leaf images and evaluate cross-domain shift against PlantVillage:
+  ```bash
+  python data/download_data.py --source plantdoc
+  python -m src.evaluate --model models/plant_disease_model.keras --external-dataset data/external/plantdoc
+  ```
+- **Public Demo & CI (`28` tests):** Ready for one-click **Streamlit Community Cloud** deploy (`app/app.py` + `.streamlit/config.toml` + `requirements-demo.txt`) and verified on push/PR via GitHub Actions (`.github/workflows/ci.yml` running `unittest` + `pytest`).
 
 ---
 

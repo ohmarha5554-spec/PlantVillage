@@ -68,11 +68,12 @@ def parse_class_label(label: str):
 
 
 def _discover_models() -> list[Path]:
-    """Finds saved .keras model checkpoints under models/."""
+    """Finds saved .keras and optimized .tflite model checkpoints under models/."""
     models_dir = PROJECT_ROOT / "models"
     if not models_dir.exists():
         return []
-    return sorted(models_dir.glob("**/*.keras"))
+    found = list(models_dir.glob("**/*.keras")) + list(models_dir.glob("**/*.tflite"))
+    return sorted(set(found))
 
 
 def _discover_failure_cases() -> list[dict]:
@@ -186,6 +187,21 @@ def _render_evaluation_tab() -> None:
         if not pairs_df.empty:
             st.markdown("#### Top Confusion Pairs")
             st.dataframe(pairs_df.head(10), use_container_width=True)
+
+    opt_csv = PROJECT_ROOT / "experiments" / "optimization_benchmark.csv"
+    opt_png = PROJECT_ROOT / "experiments" / "curves" / "optimization_size_speed.png"
+    if opt_csv.is_file():
+        st.markdown("---")
+        st.subheader("Model-Size & Speed Optimization Benchmark (TFLite)")
+        st.dataframe(pd.read_csv(opt_csv), use_container_width=True)
+        if opt_png.is_file():
+            st.image(str(opt_png), caption="Keras FP32 vs. TFLite FP32 / Float16 / INT8 Footprint & Latency", use_container_width=True)
+
+    ext_summary = PROJECT_ROOT / "experiments" / "external_evaluation" / "domain_shift_summary.csv"
+    if ext_summary.is_file():
+        st.markdown("---")
+        st.subheader("Cross-Domain Generalization (Second Dataset — PlantDoc)")
+        st.dataframe(pd.read_csv(ext_summary), use_container_width=True)
 
 
 @st.cache_resource
