@@ -75,6 +75,36 @@ def _discover_models() -> list[Path]:
     return sorted(models_dir.glob("**/*.keras"))
 
 
+def _discover_failure_cases() -> list[dict]:
+    """Loads documented misclassified test samples from experiments/evaluation/**/misclassified_images.csv."""
+    eval_root = PROJECT_ROOT / "experiments" / "evaluation"
+    if not eval_root.is_dir():
+        return []
+
+    cases: list[dict] = []
+    for csv_path in sorted(eval_root.rglob("misclassified_images.csv")):
+        try:
+            df = pd.read_csv(csv_path)
+        except Exception:
+            continue
+        if df.empty or "filepath" not in df.columns:
+            continue
+        model_tag = csv_path.parent.name if csv_path.parent != eval_root else "primary_model"
+        for _, row in df.head(10).iterrows():
+            img_path = Path(str(row["filepath"]))
+            if not img_path.is_absolute():
+                img_path = PROJECT_ROOT / img_path
+            if img_path.is_file():
+                cases.append({
+                    "model_tag": model_tag,
+                    "filepath": img_path,
+                    "true_class": str(row.get("true_class", "Unknown")),
+                    "predicted_class": str(row.get("predicted_class", "Unknown")),
+                    "failure_category": str(row.get("failure_category", "Unknown")),
+                })
+    return cases
+
+
 def _discover_evaluation_dirs() -> dict[str, Path]:
     """Finds per-model evaluation artifact directories under experiments/evaluation/."""
     eval_root = PROJECT_ROOT / "experiments" / "evaluation"
@@ -269,32 +299,72 @@ def main() -> None:
 
         col1, col2 = st.columns([1, 1.2])
         active_image = None
+        selected_failure_meta = None
 
         with col1:
-            st.subheader("1. Upload Leaf Image")
-            uploaded_file = st.file_uploader("Select an RGB leaf photo (.jpg, .jpeg, .png)", type=["jpg", "jpeg", "png"])
+            st.subheader("1. Select or Upload Leaf Image")
+            failure_cases = _discover_failure_cases()
+            source_options = ["Upload Leaf Photo", "Use Sample Leaf Specimen"]
+            if failure_cases:
+                source_options.append("Inspect Real Failure Case (Held-Out Test)")
+            input_mode = st.radio("Input Source", options=source_options, horizontal=False)
 
-            if uploaded_file is not None:
-                st.session_state["use_sample_leaf"] = False
-                active_image = Image.open(uploaded_file)
-                st.image(active_image, caption="Uploaded Leaf Specimen", use_container_width=True)
+            if input_mode == "Upload Leaf Photo":
+                uploaded_file = st.file_uploader("Select an RGB leaf photo (.jpg, .jpeg, .png)", type=["jpg", "jpeg", "png"])
+                if uploaded_file is not None:
+                    active_image = Image.open(uploaded_file)
+                    st.image(active_image, caption="Uploaded Leaf Specimen", use_container_width=True)
+                else:
+                    st.info("👆 Upload an unseen leaf image (.jpg, .jpeg, .png) to run inference.")
+            elif input_mode == "Inspect Real Failure Case (Held-Out Test)":
+                idx = st.selectbox(
+                    "Choose Misclassified Test Sample",
+                    options=list(range(len(failure_cases))),
+                    format_func=lambda i: (
+                        f"[{failure_cases[i]['model_tag']}] True: {failure_cases[i]['true_class']} "
+                        f"-> Pred: {failure_cases[i]['predicted_class']}"
+                    ),
+                )
+                selected_failure_meta = failure_cases[idx]
+                active_image = Image.open(selected_failure_meta["filepath"])
+                st.image(
+                    active_image,
+                    caption=f"Ground Truth: {selected_failure_meta['true_class']}",
+                    use_container_width=True,
+                )
+                st.error(
+                    f"**Documented Failure Category:** `{selected_failure_meta['failure_category']}`\n\n"
+                    f"**True Class:** `{selected_failure_meta['true_class']}`"
+                )
             else:
-                st.info("👆 Upload an image or click below to test with a synthetic sample leaf image.")
-                if st.button("Use Sample Leaf Image"):
-                    st.session_state["use_sample_leaf"] = True
-
-                if st.session_state.get("use_sample_leaf", False):
-                    sample_arr = np.zeros((224, 224, 3), dtype=np.uint8)
-                    sample_arr[:, :, 1] = 160
-                    sample_arr[50:120, 50:120, 0] = 180
-                    active_image = Image.fromarray(sample_arr)
-                    st.image(active_image, caption="Generated Sample Leaf", use_container_width=True)
+                sample_arr = np.zeros((224, 224, 3), dtype=np.uint8)
+                sample_arr[:, :, 1] = 160
+                sample_arr[50:120, 50:120, 0] = 180
+                active_image = Image.fromarray(sample_arr)
+                st.image(active_image, caption="Generated Synthetic Sample Leaf", use_container_width=True)
+                st.caption(
+                    "Tip: Switch to 'Inspect Real Failure Case' after running evaluation on Colab "
+                    "to demonstrate a real held-out test failure case alongside live unseen predictions."
+                )
 
         with col2:
             st.subheader("2. Disease Diagnosis & Screening")
             if active_image is not None:
                 with st.spinner("Analyzing leaf pathology through neural network..."):
                     results = predictor.predict(active_image, top_k=top_k_sel)
+
+                if selected_failure_meta is not None:
+                    is_wrong = results["predicted_class"] != selected_failure_meta["true_class"]
+                    if is_wrong:
+                        st.warning(
+                            f"Failure Confirmed: Predicted `{results['predicted_class']}` "
+                            f"instead of ground truth `{selected_failure_meta['true_class']}`."
+                        )
+                    else:
+                        st.info(
+                            f"Current checkpoint `{Path(selected_model).name}` correctly recovered "
+                            f"`{selected_failure_meta['true_class']}` on this earlier failure sample."
+                        )
 
                 crop, condition = parse_class_label(results["predicted_class"])
                 is_healthy = results["is_healthy"]
