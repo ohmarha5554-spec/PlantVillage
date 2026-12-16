@@ -4,7 +4,7 @@
 This directory contains the interactive demo application built with **Streamlit** for real-time plant disease screening.
 
 ## Features
-- **Leaf Upload**: Supports JPG, JPEG, and PNG images.
+- **Leaf Upload & Failure-Case Inspector**: Supports `.jpg/.jpeg/.png` upload, synthetic sample specimen testing, and direct inspection of documented held-out test misclassifications (`Inspect Real Failure Case (Held-Out Test)` from `experiments/evaluation/**/misclassified_images.csv`).
 - **Pathology Screening**: Identifies crop species and classifies condition across 38 categories.
 - **Confidence & Latency**: Reports classification confidence, top-k probability distributions, inference latency (ms), and model footprint.
 - **Actionable Guidance**: Provides agronomist recommendations for healthy vs infected specimens.

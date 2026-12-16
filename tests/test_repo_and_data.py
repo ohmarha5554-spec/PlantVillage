@@ -37,6 +37,7 @@ class TestRepositoryIntegrity(unittest.TestCase):
         required = [
             "README.md",
             "requirements.txt",
+            "pytest.ini",
             "src/__init__.py",
             "src/config.py",
             "src/data.py",
@@ -52,6 +53,8 @@ class TestRepositoryIntegrity(unittest.TestCase):
             "data/download_data.py",
             "app/app.py",
             "experiments/experiment_log.csv",
+            "experiments/baseline_comparison.csv",
+            "experiments/baseline_test_comparison.csv",
             "experiments/curves/learning_rate_accuracy.png",
             "experiments/curves/learning_rate_loss.png",
             "experiments/curves/batch_size_accuracy.png",
@@ -64,6 +67,8 @@ class TestRepositoryIntegrity(unittest.TestCase):
             "notebooks/02_results.ipynb",
             "notebooks/03_model_architect_experiments.ipynb",
             "notebooks/04_hyperparameter_tuning.ipynb",
+            "notebooks/05_baselines_and_model_a.ipynb",
+            "notebooks/06_colab_full_pipeline.ipynb",
             "report/README.md",
             "report/param_count.md",
             "report/AIE231_PlantVillage_Report.pdf",
@@ -189,6 +194,62 @@ class TestRepositoryIntegrity(unittest.TestCase):
                 nb = json.load(f)
             self.assertIn("cells", nb, f"Invalid notebook: {nb_path}")
             self.assertGreater(len(nb["cells"]), 3)
+
+    @unittest.skipUnless(HAS_PANDAS, "pandas required")
+    def test_app_discovers_failure_cases_from_evaluation_csv(self):
+        import types
+        import sys as _sys
+
+        dummy_st = types.ModuleType("streamlit")
+        dummy_st.set_page_config = lambda **kwargs: None
+        dummy_st.markdown = lambda *args, **kwargs: None
+        dummy_st.cache_resource = lambda fn: fn
+
+        prev_st = _sys.modules.get("streamlit")
+        prev_app = _sys.modules.pop("app.app", None)
+        try:
+            _sys.modules["streamlit"] = dummy_st
+            import app.app as app_module
+
+            with tempfile.TemporaryDirectory() as tmp:
+                tmp_root = Path(tmp)
+                img_path = tmp_root / "leaf_err.png"
+                Image.fromarray(np.full((16, 16, 3), 90, dtype=np.uint8)).save(img_path)
+
+                eval_dir = tmp_root / "experiments" / "evaluation" / "model_c"
+                eval_dir.mkdir(parents=True)
+                with open(eval_dir / "misclassified_images.csv", "w", newline="", encoding="utf-8") as f:
+                    writer = csv.DictWriter(
+                        f,
+                        fieldnames=["filepath", "true_class", "predicted_class", "failure_category"],
+                    )
+                    writer.writeheader()
+                    writer.writerow({
+                        "filepath": str(img_path),
+                        "true_class": "Tomato___Early_blight",
+                        "predicted_class": "Tomato___Late_blight",
+                        "failure_category": "Same-crop disease confusion",
+                    })
+
+                orig_root = app_module.PROJECT_ROOT
+                try:
+                    app_module.PROJECT_ROOT = tmp_root
+                    cases = app_module._discover_failure_cases()
+                finally:
+                    app_module.PROJECT_ROOT = orig_root
+
+                self.assertEqual(len(cases), 1)
+                self.assertEqual(cases[0]["model_tag"], "model_c")
+                self.assertEqual(cases[0]["true_class"], "Tomato___Early_blight")
+                self.assertEqual(cases[0]["predicted_class"], "Tomato___Late_blight")
+        finally:
+            _sys.modules.pop("app.app", None)
+            if prev_app is not None:
+                _sys.modules["app.app"] = prev_app
+            if prev_st is not None:
+                _sys.modules["streamlit"] = prev_st
+            else:
+                _sys.modules.pop("streamlit", None)
 
 
 class TestSmokeDataAcquisition(unittest.TestCase):

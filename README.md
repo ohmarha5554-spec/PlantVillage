@@ -17,7 +17,7 @@ An end-to-end, leak-free deep learning pipeline to detect and classify plant dis
 ---
 
 ## 1. Problem Formulation & Dataset
-Smallholder farmers and agricultural extension officers need an affordable, fast screening tool to diagnose leaf infections before outbreaks spread across a field. Given a raw RGB leaf photograph resized to `(224, 224, 3)` and normalized to `[0, 1]`, our model outputs a 38-way Softmax probability distribution trained with `categorical_crossentropy` loss across 14 crop species and 38 healthy/diseased classes. Missing an active infection (false negative) allows pathogens such as Late Blight to destroy an entire harvest, whereas misclassifying a healthy leaf as diseased (false positive) causes unnecessary fungicide cost and environmental runoff; because false negatives carry the higher agronomic cost and class frequencies in PlantVillage vary by over 10×, we select **Macro-F1** and **Per-Class Recall** as our primary metrics rather than raw accuracy alone.
+Smallholder farmers and agricultural extension officers need an affordable, fast screening tool to diagnose leaf infections before outbreaks spread across a field. Given a raw RGB leaf photograph resized to `(224, 224, 3)` and normalized to `[0, 1]`, our model outputs a 38-way Softmax probability distribution trained with `categorical_crossentropy` loss across 14 crop species and 38 healthy/diseased classes. Missing an active infection (false negative) allows pathogens such as Late Blight to destroy an entire harvest, whereas misclassifying a healthy leaf as diseased (false positive) causes unnecessary fungicide cost and environmental runoff; because false negatives carry the higher agronomic cost and class frequencies in PlantVillage vary by 36.23× (`152` vs. `5,507` images across `54,305` verified images; `15,084` healthy vs. `39,221` diseased), we select **Macro-F1** and **Per-Class Recall** as our primary metrics rather than raw accuracy alone.
 
 ### Dataset Links
 - **Kaggle (Primary RGB Archive, 54,303 images, 38 classes):** [emmarex/plantdisease](https://www.kaggle.com/datasets/emmarex/plantdisease)
@@ -32,6 +32,7 @@ Smallholder farmers and agricultural extension officers need an affordable, fast
 PlantVillage/
 ├── README.md                                # [Omar Hany Adel | 24100597] Problem, dataset links, results table, reproducibility & run guide
 ├── requirements.txt                         # [Omar Hany Adel | 24100597] Exact pinned package versions (Python 3.11)
+├── pytest.ini                               # [Omar Hany Adel | 24100597] Pytest root configuration (testpaths = tests)
 ├── .github/workflows/ci.yml                 # [Omar Hany Adel | 24100597] Continuous integration unit-test workflow
 ├── configs/                                 # One YAML file per experiment / ablation configuration
 │   ├── default_config.yaml                  # [Omar Hany Adel | 24100597] Base configuration & multi-seed settings (42, 123, 999)
@@ -50,7 +51,8 @@ PlantVillage/
 │   ├── 02_results.ipynb                     # [Omar Hany Adel (24100597) & All Team] Consolidated results, ablations & error analysis
 │   ├── 03_model_architect_experiments.ipynb # [Nouran Reda Moustafa | 24100658] Model B/C dropout, freeze/unfreeze & width ablations
 │   ├── 04_hyperparameter_tuning.ipynb       # [Shahd Emad Eldeen Mossad | 24100568] LR, batch size & optimizer tuning (Colab T4)
-│   └── 05_baselines_and_model_a.ipynb       # [Khaled Mohamed Ahmed | 24100541] Both baselines & Model A comparison notebook
+│   ├── 05_baselines_and_model_a.ipynb       # [Khaled Mohamed Ahmed | 24100541] Both baselines & Model A comparison notebook
+│   └── 06_colab_full_pipeline.ipynb         # [Omar Hany Adel & All Team] One-click Colab T4 full training, ablations & test eval
 ├── src/                                     # Modular Python source code
 │   ├── __init__.py                          # [Omar Hany Adel | 24100597] Package metadata
 │   ├── config.py                            # [Omar Hany Adel | 24100597] Shared YAML config loader, paths & team study map
@@ -64,10 +66,12 @@ PlantVillage/
 │   └── predict.py                           # [Mohamed Yasser Mohamed | 24100631] Inference CLI/function with latency & model size
 ├── experiments/                             # [Shahd Emad Eldeen Mossad | 24100568] Experiment tracking logs, curves & evaluations
 │   ├── experiment_log.csv                   # [Shahd Emad Eldeen Mossad & Omar Hany Adel] Unified run log with all required columns
+│   ├── baseline_comparison.csv              # [Khaled Mohamed Ahmed | 24100541] Validation metrics for Majority & LogReg baselines
+│   ├── baseline_test_comparison.csv         # [Khaled Mohamed Ahmed | 24100541] Held-out test metrics for Majority & LogReg baselines
 │   ├── tuning_shahd_log.csv                 # [Shahd Emad Eldeen Mossad | 24100568] Exported Colab tuning CSV
 │   ├── tuning_shahd_results.xlsx            # [Shahd Emad Eldeen Mossad | 24100568] Exported Colab tuning workbook
 │   ├── mendeley_class_mapping.json          # [Shahd Emad Eldeen Mossad | 24100568] Mendeley class index mapping
-│   ├── curves/                              # [Shahd Emad Eldeen Mossad | 24100568] Saved LR, batch size & optimizer curves
+│   ├── curves/                              # [Shahd Emad Eldeen Mossad | 24100568] Saved LR, batch size, optimizer & baseline plots
 │   └── evaluation/                          # [Mohamed Yasser Mohamed | 24100631] Test CM, ROC curves & error analysis (generated on eval)
 ├── models/                                  # [Omar Hany Adel & Mohamed Yasser Mohamed] Final saved model & preprocessing objects
 │   ├── class_names.json                     # Ordered 38-class label mapping
@@ -256,7 +260,11 @@ streamlit run app/app.py
 ### Step 7: Run Unit Tests
 ```bash
 python -m unittest discover -s tests -v
+pytest -v
 ```
+
+### Step 8: One-Click Full GPU Pipeline (Google Colab T4)
+If running on Windows without local CUDA/TensorFlow support, open [`notebooks/06_colab_full_pipeline.ipynb`](notebooks/06_colab_full_pipeline.ipynb) in Google Colab (GPU T4) to execute dataset acquisition (`54,305` images / `38,008` train / `8,146` val / `8,151` test), Model A, all ablation studies, 3-seed Model C (`42, 123, 999`), and full `--all-models --include-baselines` test-set evaluation + failure-case CSVs end-to-end.
 
 ---
 
@@ -273,9 +281,9 @@ python -m unittest discover -s tests -v
 
 | Role | Member | University ID | Work Package Owner | Deliverables (Code & Files) | Neural-Network Contribution |
 | :--- | :--- | :---: | :--- | :--- | :--- |
-| **1. Tech Lead** | Omar Hany Adel | 24100597 | Problem formulation, repository structure, integration, code review, final model selection | Project skeleton, `README.md`, `requirements.txt`, `configs/`, `src/config.py`, `src/train.py`, `notebooks/02_results.ipynb`, `.github/workflows/ci.yml` | Trains final Model C across 3 seeds (`42, 123, 999`) & owns the final results table |
+| **1. Tech Lead** | Omar Hany Adel | 24100597 | Problem formulation, repository structure, integration, code review, final model selection | Project skeleton, `README.md`, `requirements.txt`, `pytest.ini`, `configs/`, `src/config.py`, `src/train.py`, `notebooks/02_results.ipynb`, `notebooks/06_colab_full_pipeline.ipynb`, `.github/workflows/ci.yml` | Trains final Model C across 3 seeds (`42, 123, 999`) & owns the final results table |
 | **2. Data Engineer** | Adham Mohamed Waheed | 24100500 | Data loading, cleaning, deduplication, splitting, scaling, encoding, imbalance handling, augmentation | `data/`, `src/data.py` (with `verify_no_leakage`), `configs/ablation_no_*.yaml`, `tests/test_repo_and_data.py` | Runs imbalance (class weights) and augmentation ablations |
-| **3. Baseline & Analysis Engineer** | Khaled Mohamed Ahmed | 24100541 | Exploratory data analysis and both baselines (Majority-class & Logistic Regression) | `notebooks/01_eda.ipynb`, `src/baselines.py`, `configs/model_a_custom_cnn.yaml` | Trains Model A (Custom CNN) and compares it with both baselines |
+| **3. Baseline & Analysis Engineer** | Khaled Mohamed Ahmed | 24100541 | Exploratory data analysis and both baselines (Majority-class & Logistic Regression) | `notebooks/01_eda.ipynb`, `notebooks/05_baselines_and_model_a.ipynb`, `src/baselines.py`, `configs/model_a_custom_cnn.yaml` | Trains Model A (Custom CNN) and compares it with both baselines |
 | **4. Model Architect** | Nouran Reda Moustafa | 24100658 | Architecture design, hand parameter counts, regularization | `src/models.py`, `report/param_count.md`, `notebooks/03_model_architect_experiments.ipynb`, `configs/model_b_*.yaml`, `configs/ablation_no_dropout.yaml`, `configs/ablation_units_*.yaml` | Runs architecture width & regularization ablations (Models B & C), writes `tf.GradientTape` step |
 | **5. Experimentation Engineer** | Shahd Emad Eldeen Mossad | 24100568 | Hyperparameter tuning and experiment tracking | `src/experiments.py`, `src/run_experiments.py`, `experiments/`, `experiments/curves/`, `notebooks/04_hyperparameter_tuning.ipynb` | Runs learning-rate, batch-size, and optimizer studies |
 | **6. Evaluation & Deployment Engineer** | Mohamed Yasser Mohamed | 24100631 | Test-set evaluation, error analysis, inference pipeline, demo app | `src/evaluate.py`, `src/predict.py`, `app/app.py`, `models/README.md`, `tests/test_models_and_pipeline.py` | Produces confusion matrix, OvR ROC-AUC curves, and `>= 20` failure-case error analysis for every model |
