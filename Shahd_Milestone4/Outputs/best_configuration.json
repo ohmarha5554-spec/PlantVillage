@@ -1,0 +1,10 @@
+{
+    "learning_rate": 0.001,
+    "batch_size": 32,
+    "optimizer_name": "adam",
+    "dense_units": 256,
+    "dropout_rate": 0.5,
+    "use_augmentation": true,
+    "use_class_weights": true,
+    "fine_tune": false
+}
