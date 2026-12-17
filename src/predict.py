@@ -38,13 +38,17 @@ class PlantDiseasePredictor:
         self.class_names_path = Path(class_names_path)
         self.preprocessing_config_path = Path(preprocessing_config_path)
         self.model = None
+        self.interpreter = None
+        self._tflite_input = None
+        self._tflite_output = None
+        self.is_tflite: bool = self.model_path.suffix.lower() == ".tflite"
         self.class_names: List[str] = []
         self.target_size: Tuple[int, int] = (224, 224)
         self.model_size_mb: float = 0.0
         self._load()
 
     def _load(self) -> None:
-        """Loads the serialized Keras model, preprocessing metadata, and class names mapping."""
+        """Loads the serialized .keras or .tflite model, preprocessing metadata, and class names."""
         if not self.model_path.exists():
             raise FileNotFoundError(f"Model file not found at {self.model_path}")
         if not self.class_names_path.exists():
@@ -60,9 +64,18 @@ class PlantDiseasePredictor:
         import tensorflow as tf
 
         print(f"Loading model from {self.model_path}...")
-        self.model = tf.keras.models.load_model(str(self.model_path))
-        if len(self.model.input_shape) >= 3 and self.model.input_shape[1] and self.model.input_shape[2]:
-            self.target_size = (int(self.model.input_shape[1]), int(self.model.input_shape[2]))
+        if self.is_tflite:
+            self.interpreter = tf.lite.Interpreter(model_path=str(self.model_path))
+            self.interpreter.allocate_tensors()
+            self._tflite_input = self.interpreter.get_input_details()[0]
+            self._tflite_output = self.interpreter.get_output_details()[0]
+            in_shape = self._tflite_input["shape"]
+            if len(in_shape) >= 3 and in_shape[1] and in_shape[2]:
+                self.target_size = (int(in_shape[1]), int(in_shape[2]))
+        else:
+            self.model = tf.keras.models.load_model(str(self.model_path))
+            if len(self.model.input_shape) >= 3 and self.model.input_shape[1] and self.model.input_shape[2]:
+                self.target_size = (int(self.model.input_shape[1]), int(self.model.input_shape[2]))
 
         with open(self.class_names_path, "r", encoding="utf-8") as f:
             self.class_names = json.load(f)
@@ -106,6 +119,22 @@ class PlantDiseasePredictor:
             "top_k": predictions,
         }
 
+    def _predict_tensor(self, tensor: np.ndarray) -> np.ndarray:
+        """Runs a forward pass using either Keras or TFLite backend."""
+        if self.is_tflite and self.interpreter is not None:
+            in_dtype = self._tflite_input["dtype"]
+            if tensor.shape[0] == 1:
+                self.interpreter.set_tensor(self._tflite_input["index"], tensor.astype(in_dtype))
+                self.interpreter.invoke()
+                return np.asarray(self.interpreter.get_tensor(self._tflite_output["index"]), dtype=np.float32)
+            rows = []
+            for i in range(tensor.shape[0]):
+                self.interpreter.set_tensor(self._tflite_input["index"], tensor[i : i + 1].astype(in_dtype))
+                self.interpreter.invoke()
+                rows.append(np.asarray(self.interpreter.get_tensor(self._tflite_output["index"])[0], dtype=np.float32))
+            return np.vstack(rows)
+        return self.model.predict(tensor, verbose=0)
+
     def predict(
         self,
         image_input: Union[str, Path, Image.Image],
@@ -115,7 +144,7 @@ class PlantDiseasePredictor:
         tensor = self.preprocess_image(image_input)
 
         start_time = time.perf_counter()
-        probabilities = self.model.predict(tensor, verbose=0)[0]
+        probabilities = self._predict_tensor(tensor)[0]
         inference_time_ms = (time.perf_counter() - start_time) * 1000.0
         return self._format_prediction(probabilities, inference_time_ms, top_k=top_k)
 
@@ -133,7 +162,7 @@ class PlantDiseasePredictor:
             axis=0,
         )
         start_time = time.perf_counter()
-        probs_batch = self.model.predict(tensors, verbose=0)
+        probs_batch = self._predict_tensor(tensors)
         per_image_ms = ((time.perf_counter() - start_time) * 1000.0) / len(image_inputs)
         return [
             self._format_prediction(probs, per_image_ms, top_k=top_k)

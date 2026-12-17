@@ -6,9 +6,12 @@ Owners: Khaled Mohamed Ahmed (24100541 — Baselines),
 """
 
 import importlib.util
+import os
 import tempfile
 import unittest
 from pathlib import Path
+
+os.environ.setdefault("MPLBACKEND", "Agg")
 
 import numpy as np
 
@@ -127,6 +130,74 @@ class TestBaselinesAndErrorCategories(unittest.TestCase):
                 self.assertTrue((sub / "test_metrics.json").is_file(), f"Missing metrics JSON for {slug}")
 
 
+@unittest.skipUnless(HAS_PANDAS and HAS_SKLEARN, "pandas and scikit-learn required")
+class TestBonusOptimizationAndGeneralization(unittest.TestCase):
+    """Tests TFLite benchmark tabulation/plotting and PlantDoc external dataset mapping."""
+
+    def test_optimization_table_and_chart_generation(self):
+        from src.optimize import build_optimization_table, plot_optimization_comparison
+
+        records = [
+            {
+                "variant": "Keras FP32",
+                "artifact_path": "models/plant_disease_model.keras",
+                "model_size_mb": 100.0,
+                "avg_inference_ms": 40.0,
+                "accuracy": 0.98,
+                "macro_f1": 0.97,
+                "macro_recall": 0.97,
+                "agreement_with_keras_pct": 100.0,
+                "samples_evaluated": 50,
+            },
+            {
+                "variant": "TFLite Dynamic INT8",
+                "artifact_path": "models/optimized/plant_disease_model_dynamic_int8.tflite",
+                "model_size_mb": 25.0,
+                "avg_inference_ms": 10.0,
+                "accuracy": 0.975,
+                "macro_f1": 0.965,
+                "macro_recall": 0.964,
+                "agreement_with_keras_pct": 99.0,
+                "samples_evaluated": 50,
+            },
+        ]
+        bench_df = build_optimization_table(records)
+        self.assertAlmostEqual(float(bench_df.iloc[1]["size_reduction_pct"]), 75.0)
+        self.assertAlmostEqual(float(bench_df.iloc[1]["speedup_vs_keras"]), 4.0)
+        self.assertAlmostEqual(float(bench_df.iloc[1]["throughput_img_sec"]), 100.0)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            chart_path = Path(tmp) / "opt.png"
+            plot_optimization_comparison(bench_df, output_path=chart_path)
+            self.assertTrue(chart_path.is_file())
+            self.assertGreater(chart_path.stat().st_size, 1000)
+
+    def test_external_plantdoc_label_mapping_and_scan(self):
+        from PIL import Image
+        from data.download_data import PLANT_VILLAGE_CLASSES
+        from src.evaluate import map_external_label_to_plantvillage, scan_external_dataset
+
+        self.assertEqual(
+            map_external_label_to_plantvillage("Apple Scab Leaf", PLANT_VILLAGE_CLASSES),
+            "Apple___Apple_scab",
+        )
+        self.assertEqual(
+            map_external_label_to_plantvillage("Tomato leaf late blight", PLANT_VILLAGE_CLASSES),
+            "Tomato___Late_blight",
+        )
+        self.assertIsNone(map_external_label_to_plantvillage("Unknown Weed Species", PLANT_VILLAGE_CLASSES))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ext_root = Path(tmp) / "plantdoc" / "test"
+            for folder in ("Apple Scab Leaf", "Tomato leaf", "Unmapped_Class"):
+                (ext_root / folder).mkdir(parents=True)
+                Image.fromarray(np.full((24, 24, 3), 110, dtype=np.uint8)).save(ext_root / folder / "sample.jpg")
+
+            ext_df = scan_external_dataset(Path(tmp) / "plantdoc", PLANT_VILLAGE_CLASSES)
+            self.assertEqual(len(ext_df), 2)
+            self.assertEqual(set(ext_df["label"]), {"Apple___Apple_scab", "Tomato___healthy"})
+
+
 @unittest.skipUnless(HAS_TF and HAS_SKLEARN and HAS_PANDAS, "TensorFlow stack required")
 class TestKerasModelsAndGradientTape(unittest.TestCase):
     """Tests Model A/B/C construction, hand param counts, GradientTape, and predict round-trip."""
@@ -239,6 +310,92 @@ class TestKerasModelsAndGradientTape(unittest.TestCase):
             self.assertTrue((eval_dir / "roc_curves.png").is_file())
             self.assertTrue((eval_dir / "confusion_pairs.csv").is_file())
             self.assertTrue((eval_dir / "test_model_comparison.csv").is_file())
+
+    def test_tflite_export_benchmark_and_predict_round_trip(self):
+        import json
+        from PIL import Image
+        from src.data import save_processed_splits, scan_and_catalog_dataset, split_dataset
+        from src.models import build_custom_cnn
+        from src.optimize import run_optimization_benchmark
+        from src.predict import PlantDiseasePredictor
+
+        classes = ["Apple___Apple_scab", "Apple___healthy", "Tomato___healthy"]
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            raw_dir = tmp_path / "raw"
+            proc_dir = tmp_path / "processed"
+            for cls_name in classes:
+                (raw_dir / cls_name).mkdir(parents=True)
+                for i in range(6):
+                    Image.fromarray(np.full((32, 32, 3), 100 + i * 5, dtype=np.uint8)).save(raw_dir / cls_name / f"{i}.png")
+
+            df = scan_and_catalog_dataset(raw_dir)
+            tr, va, te = split_dataset(df, random_state=42)
+            save_processed_splits(tr, va, te, out_dir=proc_dir)
+
+            model = build_custom_cnn(input_shape=(32, 32, 3), num_classes=3, filters=(8,), dense_units=16)
+            model.compile(optimizer="adam", loss="categorical_crossentropy")
+            model_file = tmp_path / "tiny.keras"
+            names_file = tmp_path / "class_names.json"
+            model.save(str(model_file))
+            names_file.write_text(json.dumps(classes), encoding="utf-8")
+
+            bench_csv = tmp_path / "opt_bench.csv"
+            bench_png = tmp_path / "opt_chart.png"
+            bench_df = run_optimization_benchmark(
+                model_path=model_file,
+                test_csv=proc_dir / "test.csv",
+                class_names_path=names_file,
+                output_dir=tmp_path / "optimized",
+                benchmark_csv=bench_csv,
+                plot_path=bench_png,
+                train_csv=proc_dir / "train.csv",
+                max_samples=3,
+            )
+            self.assertGreaterEqual(len(bench_df), 4)
+            self.assertTrue(bench_csv.is_file())
+            self.assertTrue(bench_png.is_file())
+
+            fp16_path = tmp_path / "optimized" / "tiny_fp16.tflite"
+            self.assertTrue(fp16_path.is_file())
+            tflite_pred = PlantDiseasePredictor(fp16_path, names_file)
+            res = tflite_pred.predict(raw_dir / "Apple___healthy" / "0.png", top_k=2)
+            self.assertEqual(len(res["top_k"]), 2)
+            self.assertIn(res["predicted_class"], classes)
+
+    def test_external_dataset_evaluation_end_to_end(self):
+        import json
+        from PIL import Image
+        from src.evaluate import evaluate_external_dataset
+        from src.models import build_custom_cnn
+
+        classes = ["Apple___Apple_scab", "Tomato___healthy"]
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            ext_test = tmp_path / "plantdoc" / "test"
+            for folder in ("Apple Scab Leaf", "Tomato leaf"):
+                (ext_test / folder).mkdir(parents=True)
+                for i in range(4):
+                    Image.fromarray(np.full((32, 32, 3), 80 + i * 20, dtype=np.uint8)).save(ext_test / folder / f"{i}.jpg")
+
+            model = build_custom_cnn(input_shape=(32, 32, 3), num_classes=2, filters=(8,), dense_units=16)
+            model_file = tmp_path / "ext.keras"
+            names_file = tmp_path / "class_names.json"
+            model.save(str(model_file))
+            names_file.write_text(json.dumps(classes), encoding="utf-8")
+
+            ext_out = tmp_path / "ext_eval"
+            payload = evaluate_external_dataset(
+                model_path=model_file,
+                external_dir=tmp_path / "plantdoc",
+                class_names_path=names_file,
+                output_dir=ext_out,
+                reference_test_metrics_path=None,
+                batch_size=4,
+            )
+            self.assertEqual(payload["external_samples"], 8)
+            self.assertTrue((ext_out / "domain_shift_summary.csv").is_file())
+            self.assertTrue((ext_out / "confusion_matrix.png").is_file())
 
 
 if __name__ == "__main__":

@@ -1,0 +1,16 @@
+true_class,predicted_class,failure_category,count
+Peach___Bacterial_spot,Peach___healthy,Healthy vs Diseased (False Negative),3
+Tomato___Septoria_leaf_spot,Tomato___Tomato_mosaic_virus,Same-Crop Disease Confusion,2
+Tomato___Target_Spot,Tomato___Spider_mites Two-spotted_spider_mite,Same-Crop Disease Confusion,2
+Tomato___Target_Spot,Tomato___healthy,Healthy vs Diseased (False Negative),2
+Corn_(maize)___Northern_Leaf_Blight,Corn_(maize)___Cercospora_leaf_spot Gray_leaf_spot,Same-Crop Disease Confusion,1
+Grape___healthy,Grape___Leaf_blight_(Isariopsis_Leaf_Spot),Healthy vs Diseased (False Positive),1
+Tomato___Early_blight,Tomato___Septoria_leaf_spot,Same-Crop Disease Confusion,1
+Tomato___Late_blight,Potato___Late_blight,Cross-Crop Visual Confusion,1
+Tomato___Late_blight,Tomato___Bacterial_spot,Same-Crop Disease Confusion,1
+Tomato___Late_blight,Tomato___Leaf_Mold,Same-Crop Disease Confusion,1
+Tomato___Late_blight,Tomato___Septoria_leaf_spot,Same-Crop Disease Confusion,1
+Tomato___Leaf_Mold,Tomato___Septoria_leaf_spot,Same-Crop Disease Confusion,1
+Tomato___Leaf_Mold,Tomato___Spider_mites Two-spotted_spider_mite,Same-Crop Disease Confusion,1
+Tomato___Septoria_leaf_spot,Strawberry___Leaf_scorch,Cross-Crop Visual Confusion,1
+Tomato___Tomato_Yellow_Leaf_Curl_Virus,Tomato___Spider_mites Two-spotted_spider_mite,Same-Crop Disease Confusion,1

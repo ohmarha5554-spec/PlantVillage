@@ -1,0 +1,21 @@
+sample_index,filepath,true_class,predicted_class,predicted_confidence,true_class_prob,prob_margin,failure_category,is_misclassified
+9,test_idx_9/Tomato___Late_blight,Tomato___Late_blight,Tomato___Bacterial_spot,0.409,,,Same-Crop Disease Confusion,True
+11,test_idx_11/Tomato___Tomato_Yellow_Leaf_Curl_Virus,Tomato___Tomato_Yellow_Leaf_Curl_Virus,Tomato___Spider_mites Two-spotted_spider_mite,0.6124,,,Same-Crop Disease Confusion,True
+38,test_idx_38/Tomato___Target_Spot,Tomato___Target_Spot,Tomato___healthy,0.7934,,,Healthy vs Diseased (False Negative),True
+59,test_idx_59/Tomato___Septoria_leaf_spot,Tomato___Septoria_leaf_spot,Tomato___Tomato_mosaic_virus,0.9583,,,Same-Crop Disease Confusion,True
+61,test_idx_61/Tomato___Septoria_leaf_spot,Tomato___Septoria_leaf_spot,Tomato___Tomato_mosaic_virus,0.4996,,,Same-Crop Disease Confusion,True
+70,test_idx_70/Tomato___Early_blight,Tomato___Early_blight,Tomato___Septoria_leaf_spot,0.4379,,,Same-Crop Disease Confusion,True
+85,test_idx_85/Tomato___Septoria_leaf_spot,Tomato___Septoria_leaf_spot,Strawberry___Leaf_scorch,0.9889,,,Cross-Crop Visual Confusion,True
+95,test_idx_95/Peach___Bacterial_spot,Peach___Bacterial_spot,Peach___healthy,0.7166,,,Healthy vs Diseased (False Negative),True
+104,test_idx_104/Tomato___Late_blight,Tomato___Late_blight,Potato___Late_blight,0.9105,,,Cross-Crop Visual Confusion,True
+109,test_idx_109/Peach___Bacterial_spot,Peach___Bacterial_spot,Peach___healthy,0.8089,,,Healthy vs Diseased (False Negative),True
+134,test_idx_134/Corn_(maize)___Northern_Leaf_Blight,Corn_(maize)___Northern_Leaf_Blight,Corn_(maize)___Cercospora_leaf_spot Gray_leaf_spot,0.5846,,,Same-Crop Disease Confusion,True
+146,test_idx_146/Tomato___Late_blight,Tomato___Late_blight,Tomato___Septoria_leaf_spot,0.6572,,,Same-Crop Disease Confusion,True
+147,test_idx_147/Peach___Bacterial_spot,Peach___Bacterial_spot,Peach___healthy,0.6527,,,Healthy vs Diseased (False Negative),True
+154,test_idx_154/Tomato___Target_Spot,Tomato___Target_Spot,Tomato___healthy,0.6585,,,Healthy vs Diseased (False Negative),True
+189,test_idx_189/Tomato___Leaf_Mold,Tomato___Leaf_Mold,Tomato___Septoria_leaf_spot,0.5188,,,Same-Crop Disease Confusion,True
+198,test_idx_198/Tomato___Target_Spot,Tomato___Target_Spot,Tomato___Spider_mites Two-spotted_spider_mite,0.9404,,,Same-Crop Disease Confusion,True
+240,test_idx_240/Tomato___Leaf_Mold,Tomato___Leaf_Mold,Tomato___Spider_mites Two-spotted_spider_mite,0.9086,,,Same-Crop Disease Confusion,True
+242,test_idx_242/Tomato___Late_blight,Tomato___Late_blight,Tomato___Leaf_Mold,0.2897,,,Same-Crop Disease Confusion,True
+295,test_idx_295/Tomato___Target_Spot,Tomato___Target_Spot,Tomato___Spider_mites Two-spotted_spider_mite,0.496,,,Same-Crop Disease Confusion,True
+338,test_idx_338/Grape___healthy,Grape___healthy,Grape___Leaf_blight_(Isariopsis_Leaf_Spot),0.5113,,,Healthy vs Diseased (False Positive),True

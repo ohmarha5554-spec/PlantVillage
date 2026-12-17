@@ -229,15 +229,41 @@ def verify_dataset(dest_dir: Path) -> bool:
     return corrupt_images == 0
 
 
+def download_plantdoc(dest_dir: Path = Path("data/external/plantdoc")) -> Path:
+    """Downloads the public PlantDoc field-leaf dataset from GitHub for cross-domain generalization tests."""
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    if (dest_dir / "test").is_dir() and any((dest_dir / "test").iterdir()):
+        print(f"PlantDoc already present at {dest_dir}")
+        return dest_dir
+
+    repo_url = "https://github.com/pratikkayal/PlantDoc-Dataset.git"
+    staging = dest_dir.parent / "_plantdoc_clone"
+    if staging.exists():
+        shutil.rmtree(staging, ignore_errors=True)
+    print(f"Cloning PlantDoc field evaluation dataset from {repo_url}...")
+    try:
+        subprocess.run(["git", "clone", "--depth", "1", repo_url, str(staging)], check=True)
+        for sub_name in ("test", "train"):
+            src_sub = staging / sub_name
+            if src_sub.is_dir():
+                _merge_move_dir(src_sub, dest_dir / sub_name)
+        shutil.rmtree(staging, ignore_errors=True)
+        print(f"PlantDoc dataset ready at {dest_dir}")
+    except Exception as exc:
+        shutil.rmtree(staging, ignore_errors=True)
+        print(f"PlantDoc download unavailable ({exc}). Place PlantDoc under {dest_dir} manually.", file=sys.stderr)
+    return dest_dir
+
+
 def main() -> None:
-    """CLI entry point for dataset acquisition (Kaggle/TFDS/local zip/smoke-test) and verification."""
+    """CLI entry point for dataset acquisition (Kaggle/TFDS/local zip/PlantDoc/smoke-test) and verification."""
     parser = argparse.ArgumentParser(description="PlantVillage Data Download and Verification")
     parser.add_argument("--dest", type=str, default="data/raw/plantvillage", help="Destination path for raw images")
     parser.add_argument(
         "--source",
-        choices=["kaggle", "tfds", "zip", "smoke-test", "verify"],
+        choices=["kaggle", "tfds", "zip", "plantdoc", "smoke-test", "verify"],
         default="smoke-test",
-        help="Data source mode: kaggle, tfds, zip, smoke-test, or verify",
+        help="Data source mode: kaggle, tfds, zip, plantdoc, smoke-test, or verify",
     )
     parser.add_argument(
         "--zip-path",
@@ -261,6 +287,9 @@ def main() -> None:
     elif args.source == "tfds":
         download_tfds(dest_path)
         verify_dataset(dest_path)
+    elif args.source == "plantdoc":
+        ext_dest = Path("data/external/plantdoc") if str(args.dest) == "data/raw/plantvillage" else dest_path
+        download_plantdoc(ext_dest)
     elif args.source == "smoke-test":
         create_smoke_test_dataset(dest_path, samples_per_class=args.samples_per_class)
         verify_dataset(dest_path)

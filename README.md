@@ -32,8 +32,10 @@ Smallholder farmers and agricultural extension officers need an affordable, fast
 PlantVillage/
 ├── README.md                                # [Omar Hany Adel | 24100597] Problem, dataset links, results table, reproducibility & run guide
 ├── requirements.txt                         # [Omar Hany Adel | 24100597] Exact pinned package versions (Python 3.11)
+├── requirements-demo.txt                    # [Mohamed Yasser Mohamed | 24100631] Lightweight Streamlit Cloud deploy requirements
 ├── pytest.ini                               # [Omar Hany Adel | 24100597] Pytest root configuration (testpaths = tests)
-├── .github/workflows/ci.yml                 # [Omar Hany Adel | 24100597] Continuous integration unit-test workflow
+├── .streamlit/config.toml                   # [Mohamed Yasser Mohamed | 24100631] Streamlit Community Cloud config & theme
+├── .github/workflows/ci.yml                 # [Omar Hany Adel | 24100597] CI running 28 unittest + pytest checks on Ubuntu
 ├── configs/                                 # One YAML file per experiment / ablation configuration
 │   ├── default_config.yaml                  # [Omar Hany Adel | 24100597] Base configuration & multi-seed settings (42, 123, 999)
 │   ├── model_a_custom_cnn.yaml              # [Khaled Mohamed Ahmed | 24100541] Model A (Custom CNN) config
@@ -62,8 +64,9 @@ PlantVillage/
 │   ├── train.py                             # [Omar Hany Adel | 24100597] Training entry point, callbacks, logging, 3-seed & --reproduce
 │   ├── experiments.py                       # [Shahd Emad Eldeen Mossad | 24100568] Per-author development study CLI (--author / --study)
 │   ├── run_experiments.py                   # [Shahd Emad Eldeen Mossad | 24100568] Backward-compatible --suite runner delegating to src.experiments
-│   ├── evaluate.py                          # [Mohamed Yasser Mohamed | 24100631] Per-model CM, OvR ROC-AUC & >=20 error analysis
-│   └── predict.py                           # [Mohamed Yasser Mohamed | 24100631] Inference CLI/function with latency & model size
+│   ├── evaluate.py                          # [Mohamed Yasser Mohamed | 24100631] Per-model CM, OvR ROC-AUC, >=20 errors & PlantDoc eval
+│   ├── optimize.py                          # [Mohamed Yasser & Omar Hany] Bonus TFLite FP32/FP16/INT8 size & latency benchmark
+│   └── predict.py                           # [Mohamed Yasser Mohamed | 24100631] Unified .keras / .tflite inference CLI & API
 ├── experiments/                             # [Shahd Emad Eldeen Mossad | 24100568] Experiment tracking logs, curves & evaluations
 │   ├── experiment_log.csv                   # [Shahd Emad Eldeen Mossad & Omar Hany Adel] Unified run log with all required columns
 │   ├── baseline_comparison.csv              # [Khaled Mohamed Ahmed | 24100541] Validation metrics for Majority & LogReg baselines
@@ -72,7 +75,10 @@ PlantVillage/
 │   ├── tuning_shahd_results.xlsx            # [Shahd Emad Eldeen Mossad | 24100568] Exported Colab tuning workbook
 │   ├── mendeley_class_mapping.json          # [Shahd Emad Eldeen Mossad | 24100568] Mendeley class index mapping
 │   ├── curves/                              # [Shahd Emad Eldeen Mossad | 24100568] Saved LR, batch size, optimizer & baseline plots
-│   └── evaluation/                          # [Mohamed Yasser Mohamed | 24100631] Test CM, ROC curves & error analysis (generated on eval)
+│   ├── vgg16_study/                         # [Shahd Emad Eldeen Mossad | 24100568] Colab T4 VGG16 ablations, 3-seed & curve PNGs
+│   └── evaluation/                          # [Mohamed Yasser Mohamed | 24100631] Test comparison CSV & VGG16 held-out test artifacts
+│       ├── test_model_comparison.csv        # Measured Majority, LogReg & VGG16 held-out test metrics
+│       └── vgg16_frozen/                    # Held-out 8,146-image test CM, per-class report & 20 error cases
 ├── models/                                  # [Omar Hany Adel & Mohamed Yasser Mohamed] Final saved model & preprocessing objects
 │   ├── class_names.json                     # Ordered 38-class label mapping
 │   ├── preprocessing_config.json            # Shared image scaling, resize & ImageNet preprocessing config
@@ -102,14 +108,20 @@ All logged runs are recorded in [`experiments/experiment_log.csv`](experiments/e
 | **Majority Baseline (Trivial)** | `src/baselines.py` | 0 | **10.14%** (Val Macro-F1 **0.0048**) | — | Test: **10.13%** Acc, **0.0048** Macro-F1 (`experiments/baseline_test_comparison.csv`) |
 | **Logistic Regression (32×32 RGB)** | `src/baselines.py` | 116,774 | **71.37%** (Val Macro-F1 **0.6296**) | — | Test: **70.79%** Acc, **0.6198** Macro-F1 (`experiments/baseline_test_comparison.csv`) |
 | **Model A: Custom 4-Block CNN** | `configs/model_a_custom_cnn.yaml` | 540,934 | *Run on Colab T4 via `notebooks/05_baselines_and_model_a.ipynb`* | — | `python -m src.train --config configs/model_a_custom_cnn.yaml --author "Khaled Mohamed Ahmed"` |
+| **Model B: VGG16 Transfer (Frozen Base)** | `configs/model_b_vgg16_transfer.yaml` | 14,855,782 | **93.56% ± 0.48%** (Val F1 **0.9201 ± 0.0058**, 3 seeds `21,42,84`, 5 ep) | **0.1939–0.2095** | Test (`8,146` imgs): **94.39%** Acc, **0.9327** Macro-F1, **0.9992** OvR AUC (`experiments/evaluation/vgg16_frozen/`) |
 | **Model B: ResNet-50 (Frozen Base)** | `configs/model_b_transfer.yaml` | 24,656,294 | **97.67%** (seed 42, 10 ep) | **0.0735** | Test CM/ROC generated via `src.evaluate` |
 | **Model C: ResNet-50 (Fine-Tuned, Last 25 Layers)** | `configs/model_c_finetune.yaml` | 24,656,294 | **98.32%** (best **98.96%**, seed 42, 10 ep) | **0.0665** | 3-seed mean ± std & test metrics via `python -m src.train --reproduce` |
 
-### Recorded Colab T4 Hyperparameter Tuning (`notebooks/04_hyperparameter_tuning.ipynb`)
-*Setup: Custom CNN (128×128, `114,662` params), 25% stratified training subset, 5 epochs, seed `42`.*
+### Recorded Colab T4 Hyperparameter Tuning & VGG16 Controlled Ablations (`notebooks/04_hyperparameter_tuning.ipynb`, `experiments/vgg16_study/`)
+*1. Custom CNN (128×128, `114,662` params), 25% stratified training subset, 5 epochs, seed `42`:*
 - **Learning Rate (`{0.001, 0.0003, 0.0001}`, Adam, batch size 64)**: `lr=0.001` achieved the best Val Macro-F1 (`0.4288`, Val Acc `59.90%`) vs `0.0003` (`0.2549`, `41.31%`) and `0.0001` (`0.1589`, `33.97%`).
 - **Batch Size (`{32, 64, 128}`, Adam, `lr=0.001`)**: `batch_size=32` achieved the highest Val Macro-F1 (`0.5076`, Val Acc `62.81%`) vs `64` (`0.4135`, `54.05%`) and `128` (`0.3088`, `47.85%`).
 - **Optimizer (`{SGD, SGD_Momentum, Adam}`, `lr=0.001`, batch size 32)**: `Adam` (`0.4392` Macro-F1, `59.81%` Acc) decisively outperformed `SGD` (`0.1507`, `36.55%`) and `SGD_Momentum` (`0.0814`, `31.03%`).
+
+*2. VGG16 Transfer Controlled Ablations & 3-Seed + Test Study (`experiments/vgg16_study/ablation_studies.csv`, 20% train / 30% val, 2 epochs, ref `lr=1e-4, bs=32, Dense 256, Drop 0.5`):*
+- **Balanced Class Weights (`ABL_weights_on` vs. `ABL_weights_off`)**: Removing class weights increased raw Val Acc (`52.80% → 57.51%`) while **dropping Val Macro-F1 (`0.4168 → 0.3640`)**, directly validating Macro-F1 and class weighting for imbalanced screening.
+- **Augmentation, Dropout & Block5 Unfreezing (`lr=1e-4`, 2 ep)**: Removing dropout pushed Train Acc to `56.97%` (`69.26%` Val Acc, `0.6252` Macro-F1), while unfreezing `block5` jumped to `79.00%` Val Acc (`0.7356` Macro-F1).
+- **3-Seed Stability & Held-Out Test (`lr=0.001, bs=32, 5 ep`, seeds `21, 42, 84`)**: Achieved `93.56% ± 0.48%` Val Acc (`0.9201 ± 0.0058` Val Macro-F1), **94.39%** Test Acc, **0.9327** Test Macro-F1, and **0.9992** OvR Macro-AUC on `8,146` unseen test images (lowest test F1: `Tomato___Early_blight` `0.6891` with `54.67%` recall; top 20 error breakdown: `12` Same-Crop Confusion, `5` False Negatives led by `Peach___Bacterial_spot → Peach___healthy`, `2` Cross-Crop, `1` False Positive).
 
 ### Recorded Colab T4 Architecture & Regularization Ablations (`notebooks/03_model_architect_experiments.ipynb`)
 *Setup: ResNet-50, 224×224 RGB, 10 epochs, Adam, balanced class weights, seed `42`.*
@@ -265,6 +277,18 @@ pytest -v
 
 ### Step 8: One-Click Full GPU Pipeline (Google Colab T4)
 If running on Windows without local CUDA/TensorFlow support, open [`notebooks/06_colab_full_pipeline.ipynb`](notebooks/06_colab_full_pipeline.ipynb) in Google Colab (GPU T4) to execute dataset acquisition (`54,305` images / `38,008` train / `8,146` val / `8,151` test), Model A, all ablation studies, 3-seed Model C (`42, 123, 999`), and full `--all-models --include-baselines` test-set evaluation + failure-case CSVs end-to-end.
+
+### Step 9: Bonus Engineering Tracks (Model Optimization, Cross-Domain PlantDoc & Cloud Deploy)
+- **Model-Size & Latency Optimization (`src/optimize.py`):** Export FP32, Float16, and Dynamic-Range / Calibrated INT8 `.tflite` models and measure disk footprint reduction, ms/image latency, and Macro-F1 retention:
+  ```bash
+  python -m src.optimize --model models/plant_disease_model.keras --test-csv data/processed/test.csv --train-csv data/processed/train.csv
+  ```
+- **Second-Dataset Generalization (`PlantDoc`):** Acquire public field-leaf images and evaluate cross-domain shift against PlantVillage:
+  ```bash
+  python data/download_data.py --source plantdoc
+  python -m src.evaluate --model models/plant_disease_model.keras --external-dataset data/external/plantdoc
+  ```
+- **Public Demo & CI (`28` tests):** Ready for one-click **Streamlit Community Cloud** deploy (`app/app.py` + `.streamlit/config.toml` + `requirements-demo.txt`) and verified on push/PR via GitHub Actions (`.github/workflows/ci.yml` running `unittest` + `pytest`).
 
 ---
 

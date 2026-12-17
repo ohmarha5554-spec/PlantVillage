@@ -37,7 +37,9 @@ class TestRepositoryIntegrity(unittest.TestCase):
         required = [
             "README.md",
             "requirements.txt",
+            "requirements-demo.txt",
             "pytest.ini",
+            ".streamlit/config.toml",
             "src/__init__.py",
             "src/config.py",
             "src/data.py",
@@ -49,6 +51,7 @@ class TestRepositoryIntegrity(unittest.TestCase):
             "configs/ablation_units_256.yaml",
             "configs/ablation_units_1024.yaml",
             "src/evaluate.py",
+            "src/optimize.py",
             "src/predict.py",
             "data/download_data.py",
             "app/app.py",
@@ -61,6 +64,16 @@ class TestRepositoryIntegrity(unittest.TestCase):
             "experiments/curves/batch_size_loss.png",
             "experiments/curves/optimizer_accuracy.png",
             "experiments/curves/optimizer_loss.png",
+            "experiments/evaluation/test_model_comparison.csv",
+            "experiments/evaluation/vgg16_frozen/test_metrics.json",
+            "experiments/evaluation/vgg16_frozen/confusion_matrix.png",
+            "experiments/evaluation/vgg16_frozen/error_analysis_samples.png",
+            "experiments/evaluation/vgg16_frozen/classification_report.csv",
+            "experiments/evaluation/vgg16_frozen/misclassified_images.csv",
+            "experiments/evaluation/vgg16_frozen/confusion_pairs.csv",
+            "experiments/vgg16_study/ablation_studies.csv",
+            "experiments/vgg16_study/final_three_seeds.csv",
+            "experiments/vgg16_study/final_metrics_summary.csv",
             "models/class_names.json",
             "models/preprocessing_config.json",
             "notebooks/01_eda.ipynb",
@@ -78,15 +91,16 @@ class TestRepositoryIntegrity(unittest.TestCase):
             self.assertTrue((REPO_ROOT / rel).exists(), f"Missing required file: {rel}")
 
     def test_requirements_pinned_exact_versions(self):
-        req_path = REPO_ROOT / "requirements.txt"
-        lines = [
-            raw.split("#", 1)[0].strip()
-            for raw in req_path.read_text(encoding="utf-8").splitlines()
-            if raw.split("#", 1)[0].strip()
-        ]
-        self.assertGreaterEqual(len(lines), 15)
-        for line in lines:
-            self.assertIn("==", line, f"Dependency is not pinned with '==': {line}")
+        for req_name in ("requirements.txt", "requirements-demo.txt"):
+            req_path = REPO_ROOT / req_name
+            lines = [
+                raw.split("#", 1)[0].strip()
+                for raw in req_path.read_text(encoding="utf-8").splitlines()
+                if raw.split("#", 1)[0].strip()
+            ]
+            self.assertGreaterEqual(len(lines), 8, f"Unexpectedly few deps in {req_name}")
+            for line in lines:
+                self.assertIn("==", line, f"Dependency in {req_name} is not pinned with '==': {line}")
 
     def test_preprocessing_config_valid(self):
         cfg = json.loads((REPO_ROOT / "models" / "preprocessing_config.json").read_text(encoding="utf-8"))
@@ -140,6 +154,8 @@ class TestRepositoryIntegrity(unittest.TestCase):
             "notebooks/data.py",
             "Experiments_Notebook_Shahd",
             "MillStone3_Notebook_Shahd",
+            "Shahd_Milestone4",
+            "Shahd_Milestone4/Reference_Milestone3",
         ]
         for rel in removed:
             self.assertFalse((REPO_ROOT / rel).exists(), f"Duplicate/misplaced artifact still exists: {rel}")
@@ -218,6 +234,13 @@ class TestRepositoryIntegrity(unittest.TestCase):
 
                 eval_dir = tmp_root / "experiments" / "evaluation" / "model_c"
                 eval_dir.mkdir(parents=True)
+                (tmp_root / "models" / "optimized").mkdir(parents=True)
+                (tmp_root / "models" / "model_c.keras").write_bytes(b"k")
+                (tmp_root / "models" / "optimized" / "model_c_fp16.tflite").write_bytes(b"t")
+                (eval_dir / "test_metrics.json").write_text(
+                    json.dumps({"model": "Model C Test", "macro_f1": 0.95, "accuracy": 0.96, "macro_auc": 0.99, "micro_auc": None}),
+                    encoding="utf-8",
+                )
                 with open(eval_dir / "misclassified_images.csv", "w", newline="", encoding="utf-8") as f:
                     writer = csv.DictWriter(
                         f,
@@ -235,6 +258,8 @@ class TestRepositoryIntegrity(unittest.TestCase):
                 try:
                     app_module.PROJECT_ROOT = tmp_root
                     cases = app_module._discover_failure_cases()
+                    discovered_models = app_module._discover_models()
+                    discovered_evals = app_module._discover_evaluation_dirs()
                 finally:
                     app_module.PROJECT_ROOT = orig_root
 
@@ -242,6 +267,8 @@ class TestRepositoryIntegrity(unittest.TestCase):
                 self.assertEqual(cases[0]["model_tag"], "model_c")
                 self.assertEqual(cases[0]["true_class"], "Tomato___Early_blight")
                 self.assertEqual(cases[0]["predicted_class"], "Tomato___Late_blight")
+                self.assertEqual(sorted(p.suffix for p in discovered_models), [".keras", ".tflite"])
+                self.assertEqual(list(discovered_evals.keys()), ["Model C Test"])
         finally:
             _sys.modules.pop("app.app", None)
             if prev_app is not None:

@@ -10,4 +10,5 @@ This directory stores experimental tracking artifacts for all baseline, tuning, 
 - `tuning_shahd_log.csv` & `tuning_shahd_results.xlsx`: Raw exported tuning tables from `notebooks/04_hyperparameter_tuning.ipynb`.
 - `mendeley_class_mapping.json`: Class index mapping from the Mendeley PlantVillage export used in `04_hyperparameter_tuning.ipynb`.
 - `curves/`: Training and validation loss/accuracy learning curve plots (including `learning_rate_*.png`, `batch_size_*.png`, `optimizer_*.png`, and `baseline*.png`).
-- `evaluation/`: Test-set confusion matrix, One-vs-Rest ROC curves, per-class report, and `>= 20` misclassified sample error analysis.
+- `vgg16_study/`: Colab T4 VGG16 transfer ablation CSVs (`ablation_studies.csv`), 13 subset sweeps + 3-seed stability metrics (`final_three_seeds.csv`, `final_metrics_summary.csv`), and learning curve plots under `curves/`.
+- `evaluation/`: Held-out test evaluation artifacts, including `test_model_comparison.csv` (Majority, LogReg, VGG16) and `vgg16_frozen/` (`8,146`-image test confusion matrix, classification report, `test_metrics.json`, `confusion_pairs.csv`, `misclassified_images.csv`, and `error_analysis_samples.png`). Additional model subdirectories (e.g., Model A / ResNet-50 Model C) are populated automatically by `src/evaluate.py --all-models`.

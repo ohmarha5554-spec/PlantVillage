@@ -249,12 +249,14 @@ def train_single_run(
         "val": float(splits_cfg.get("val", 0.15)),
         "test": float(splits_cfg.get("test", 0.15)),
     }
+    # Keep the 70/15/15 held-out partition fixed across multi-seed runs so test.csv never leaks across seeds.
+    split_seed = int(config.get("random_seed", 42))
     train_df, val_df, test_df = split_dataset(
         df,
         train_ratio=split_ratios["train"],
         val_ratio=split_ratios["val"],
         test_ratio=split_ratios["test"],
-        random_state=seed,
+        random_state=split_seed,
     )
     leakage_report = verify_no_leakage(train_df, val_df, test_df)
     print(f"Leakage check passed: {leakage_report}")
