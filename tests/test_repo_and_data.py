@@ -64,6 +64,16 @@ class TestRepositoryIntegrity(unittest.TestCase):
             "experiments/curves/batch_size_loss.png",
             "experiments/curves/optimizer_accuracy.png",
             "experiments/curves/optimizer_loss.png",
+            "experiments/evaluation/test_model_comparison.csv",
+            "experiments/evaluation/vgg16_frozen/test_metrics.json",
+            "experiments/evaluation/vgg16_frozen/confusion_matrix.png",
+            "experiments/evaluation/vgg16_frozen/error_analysis_samples.png",
+            "experiments/evaluation/vgg16_frozen/classification_report.csv",
+            "experiments/evaluation/vgg16_frozen/misclassified_images.csv",
+            "experiments/evaluation/vgg16_frozen/confusion_pairs.csv",
+            "experiments/vgg16_study/ablation_studies.csv",
+            "experiments/vgg16_study/final_three_seeds.csv",
+            "experiments/vgg16_study/final_metrics_summary.csv",
             "models/class_names.json",
             "models/preprocessing_config.json",
             "notebooks/01_eda.ipynb",
@@ -144,6 +154,8 @@ class TestRepositoryIntegrity(unittest.TestCase):
             "notebooks/data.py",
             "Experiments_Notebook_Shahd",
             "MillStone3_Notebook_Shahd",
+            "Shahd_Milestone4",
+            "Shahd_Milestone4/Reference_Milestone3",
         ]
         for rel in removed:
             self.assertFalse((REPO_ROOT / rel).exists(), f"Duplicate/misplaced artifact still exists: {rel}")
@@ -225,6 +237,10 @@ class TestRepositoryIntegrity(unittest.TestCase):
                 (tmp_root / "models" / "optimized").mkdir(parents=True)
                 (tmp_root / "models" / "model_c.keras").write_bytes(b"k")
                 (tmp_root / "models" / "optimized" / "model_c_fp16.tflite").write_bytes(b"t")
+                (eval_dir / "test_metrics.json").write_text(
+                    json.dumps({"model": "Model C Test", "macro_f1": 0.95, "accuracy": 0.96, "macro_auc": 0.99, "micro_auc": None}),
+                    encoding="utf-8",
+                )
                 with open(eval_dir / "misclassified_images.csv", "w", newline="", encoding="utf-8") as f:
                     writer = csv.DictWriter(
                         f,
@@ -243,6 +259,7 @@ class TestRepositoryIntegrity(unittest.TestCase):
                     app_module.PROJECT_ROOT = tmp_root
                     cases = app_module._discover_failure_cases()
                     discovered_models = app_module._discover_models()
+                    discovered_evals = app_module._discover_evaluation_dirs()
                 finally:
                     app_module.PROJECT_ROOT = orig_root
 
@@ -251,6 +268,7 @@ class TestRepositoryIntegrity(unittest.TestCase):
                 self.assertEqual(cases[0]["true_class"], "Tomato___Early_blight")
                 self.assertEqual(cases[0]["predicted_class"], "Tomato___Late_blight")
                 self.assertEqual(sorted(p.suffix for p in discovered_models), [".keras", ".tflite"])
+                self.assertEqual(list(discovered_evals.keys()), ["Model C Test"])
         finally:
             _sys.modules.pop("app.app", None)
             if prev_app is not None:

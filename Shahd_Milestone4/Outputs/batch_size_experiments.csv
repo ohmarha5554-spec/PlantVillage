@@ -1,4 +1,0 @@
-Run_ID,Date,Author,Model,Learning_Rate,Batch_Size,Optimizer,Dense_Units,Dropout,Augmentation,Class_Weights,Fine_Tuning,Random_Seed,Epochs_Completed,Training_Time_Seconds,Parameters,Train_Accuracy,Validation_Accuracy,Validation_Macro_F1
-BS_16,2026-12-12 22:40:10,Shahd Emad,VGG16,0.0001,16,adam,256,0.5,True,True,False,42,2,94.99,14855782,0.34622466564178467,0.6279165148735046,0.539246617245755
-BS_32,2026-12-12 22:36:39,Shahd Emad,VGG16,0.0001,32,adam,256,0.5,True,True,False,42,2,91.08,14855782,0.26953431963920593,0.528039276599884,0.4168203864727305
-BS_64,2026-12-12 22:42:10,Shahd Emad,VGG16,0.0001,64,adam,256,0.5,True,True,False,42,2,107.76,14855782,0.17745329439640045,0.43430209159851074,0.3223815911527253

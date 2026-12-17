@@ -1,6 +1,7 @@
 # Ignore all raw and processed image data
 raw/
 processed/
+external/
 *.zip
 *.tar.gz
 *.tar

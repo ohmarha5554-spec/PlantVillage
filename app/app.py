@@ -150,11 +150,14 @@ def _render_evaluation_tab() -> None:
     model_eval_dir = eval_dirs[selected_label]
     metrics_data = json.loads((model_eval_dir / "test_metrics.json").read_text(encoding="utf-8"))
 
+    def _fmt_metric(val) -> str:
+        return f"{float(val):.4f}" if isinstance(val, (int, float)) else "—"
+
     c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Macro-F1", f"{metrics_data.get('macro_f1', 0.0):.4f}")
-    c2.metric("Accuracy", f"{metrics_data.get('accuracy', 0.0):.4f}")
-    c3.metric("Macro ROC-AUC", f"{metrics_data.get('macro_auc', 0.0):.4f}")
-    c4.metric("Micro ROC-AUC", f"{metrics_data.get('micro_auc', 0.0):.4f}")
+    c1.metric("Macro-F1", _fmt_metric(metrics_data.get("macro_f1")))
+    c2.metric("Accuracy", _fmt_metric(metrics_data.get("accuracy")))
+    c3.metric("Macro ROC-AUC", _fmt_metric(metrics_data.get("macro_auc")))
+    c4.metric("Micro ROC-AUC", _fmt_metric(metrics_data.get("micro_auc")))
 
     fig_col1, fig_col2 = st.columns(2)
     cm_path = model_eval_dir / "confusion_matrix.png"
@@ -187,6 +190,15 @@ def _render_evaluation_tab() -> None:
         if not pairs_df.empty:
             st.markdown("#### Top Confusion Pairs")
             st.dataframe(pairs_df.head(10), use_container_width=True)
+
+    cls_report_csv = model_eval_dir / "classification_report.csv"
+    if cls_report_csv.is_file():
+        rep_df = pd.read_csv(cls_report_csv)
+        first_col = rep_df.columns[0]
+        class_rows = rep_df[~rep_df[first_col].astype(str).isin(["accuracy", "macro avg", "weighted avg"])].copy()
+        if "f1-score" in class_rows.columns and not class_rows.empty:
+            st.markdown("#### Lowest Per-Class F1-Score Classes")
+            st.dataframe(class_rows.sort_values("f1-score", ascending=True).head(8), use_container_width=True)
 
     opt_csv = PROJECT_ROOT / "experiments" / "optimization_benchmark.csv"
     opt_png = PROJECT_ROOT / "experiments" / "curves" / "optimization_size_speed.png"

@@ -31,7 +31,9 @@ wheels/
 # Data files (PlantVillage is ~1-2GB raw; keep raw data out of git)
 data/raw/
 data/processed/
+data/external/
 *.zip
+plantvillage_colab_outputs.zip
 *.tar.gz
 *.tar
 
@@ -40,6 +42,7 @@ models/*.keras
 models/*.h5
 models/*.savedmodel/
 models/*.tflite
+models/optimized/*.tflite
 models/*.pt
 models/*.pth
 !models/.gitkeep

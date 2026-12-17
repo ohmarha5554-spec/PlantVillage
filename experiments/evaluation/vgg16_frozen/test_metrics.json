@@ -1,0 +1,31 @@
+{
+  "model": "VGG16 (3-Seed Colab T4, Best Config)",
+  "macro_f1": 0.9327273003638524,
+  "accuracy": 0.9438988460594157,
+  "macro_recall": 0.9370023085199324,
+  "macro_precision": 0.9340824285788452,
+  "macro_auc": 0.9992330738335872,
+  "micro_auc": null,
+  "val_accuracy_3seed_mean": 0.9356330434481303,
+  "val_accuracy_3seed_std": 0.004773955842415805,
+  "val_macro_f1_3seed_mean": 0.9201197093609812,
+  "val_macro_f1_3seed_std": 0.0058354492544829,
+  "test_samples": 8146,
+  "error_analysis": {
+    "total_misclassifications": null,
+    "inspected_samples": 20,
+    "category_counts": {
+      "Same-Crop Disease Confusion": 12,
+      "Healthy vs Diseased (False Negative)": 5,
+      "Cross-Crop Visual Confusion": 2,
+      "Healthy vs Diseased (False Positive)": 1
+    },
+    "most_common_confusion": {
+      "true_class": "Peach___Bacterial_spot",
+      "predicted_class": "Peach___healthy",
+      "failure_category": "Healthy vs Diseased (False Negative)",
+      "count": 3,
+      "proposed_fix": "Increase sample weight / recall threshold for 'Peach___Bacterial_spot' and add subtle early-lesion zoom/brightness augmentations to reduce missed infections predicted as 'Peach___healthy'."
+    }
+  }
+}
