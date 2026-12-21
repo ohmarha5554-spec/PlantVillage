@@ -30,7 +30,7 @@ Status: ✅ evidence is in the repository · ⏳ needs the Colab run (`experimen
 | 3.2 Hand parameter counts | 1 | `report/param_count.md`: Model A per layer (§1), heads (§2), **ResNet-50 and VGG16 per block and Model C's trainable split (§4)**; `python -m src.utils.hand_counts` and `tests/test_hand_counts.py` check them against Keras | ✅ |
 | 3.3 Design choices justified | 1 | `report/param_count.md` §3 (activation, softmax + CE, kernel, padding, pooling, units, BN freezing) | ✅ |
 | 3.4 Regularization | 0.5 | Dropout 0.5 + `EarlyStopping(monitor="val_loss", patience=6)`; justified in `experiments/ABLATIONS_AND_CURVES.md` Ablation 1 | ✅ |
-| 3.5 GradientTape step | 0.5 | `src/models.py::manual_train_step`; every `src.train` run prints the losses (smoke run: 4.25 → 3.52 → 2.90 → 2.18) | ✅ |
+| 3.5 GradientTape step | 0.5 | `src/models.py::manual_train_step`; every `src.train` run prints the losses | ✅ |
 
 ## 4. Experimentation and ablation studies (3)
 
@@ -104,7 +104,7 @@ Each member opens their own file without help and explains why each choice was m
 |---|---|---|
 | 38-way softmax, categorical cross-entropy with class weights, 224×224 RGB, [0, 1] or model-specific preprocessing | `src/models.py` (`ImageNetPreprocessLayer` for B/C), `src/data.py` | ✅ |
 | Primary metric macro-F1 with per-class recall; accuracy, CM, per-class P/R/F1, OvR ROC-AUC as secondary | `src/evaluate.py` | ✅ |
-| Licence verified and cited | README §7 (CC0, Hughes & Salathé 2015) | ✅ |
+| Licence verified and cited | README §7 (CC BY-SA 3.0, Hughes & Salathé 2015) | ✅ |
 | Imbalance: class weights **and minority-class augmentation**, per-class recall before and after | class weights + per-class recall table; minority-class oversampling was not implemented | ✍️ state the change in the report (`REPORT_UPDATES.md` §8) |
 | Rotated / flipped copies of one leaf detected by hashing and kept in one split | orientation-invariant dHash in `compute_image_hash` | ✅ |
 | Lab backgrounds → augmentation (rotation, flip, zoom, brightness) + limitation | `_augment_pil_image`, `configs/default_config.yaml` | ✅ write the limitation in report §8 |

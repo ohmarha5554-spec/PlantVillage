@@ -516,11 +516,6 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Single reproducibility command: trains Model C across 3 seeds and evaluates on held-out test set",
     )
-    parser.add_argument(
-        "--smoke-test",
-        action="store_true",
-        help="Generate synthetic smoke-test data if raw_dir is empty (useful for dry-run verification)",
-    )
     parser.add_argument("--seed", type=int, default=None, help="Override random seed")
     parser.add_argument("--learning-rate", type=float, default=None, help="Override learning rate")
     parser.add_argument("--batch-size", type=int, default=None, help="Override batch size")
@@ -539,8 +534,8 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def ensure_raw_data(config: Dict[str, Any], smoke_test: bool = False) -> Path:
-    """Ensures raw_dir exists, extracting from zip_path or creating smoke-test data as needed."""
+def ensure_raw_data(config: Dict[str, Any]) -> Path:
+    """Returns raw_dir, extracting zip_path into it when configured; fails when no dataset is there."""
     data_cfg = config.get("data", {})
     raw_dir = project_path(data_cfg.get("raw_dir", "data/raw/plantvillage"))
     processed_dir = project_path(data_cfg.get("processed_dir", "data/processed"))
@@ -557,7 +552,7 @@ def ensure_raw_data(config: Dict[str, Any], smoke_test: bool = False) -> Path:
         if not already_extracted:
             from data.download_data import extract_local_zip
 
-            extract_local_zip(archive, raw_dir, replace_smoke=True)
+            extract_local_zip(archive, raw_dir)
             marker.write_text(str(archive), encoding="utf-8")
             for split_csv in ("train.csv", "val.csv", "test.csv"):
                 stale = processed_dir / split_csv
@@ -565,10 +560,10 @@ def ensure_raw_data(config: Dict[str, Any], smoke_test: bool = False) -> Path:
                     stale.unlink()
         return raw_dir
 
-    if (not raw_dir.exists() or not any(raw_dir.iterdir())) and smoke_test:
-        from data.download_data import create_smoke_test_dataset
-
-        create_smoke_test_dataset(raw_dir, samples_per_class=10)
+    if not raw_dir.is_dir() or not any(p.is_dir() for p in raw_dir.iterdir()):
+        raise FileNotFoundError(
+            f"PlantVillage images not found in {raw_dir}. Download them with: python data/download_data.py"
+        )
     return raw_dir
 
 
@@ -650,7 +645,7 @@ def main() -> None:
 
     base_config = load_experiment_config(Path(args.config))
     config = _apply_cli_overrides(base_config, args)
-    ensure_raw_data(config, smoke_test=args.smoke_test)
+    ensure_raw_data(config)
 
     output_cfg = config.get("output", {})
     final_model_path = project_path(output_cfg.get("final_model_path", "models/plant_disease_model.keras"))

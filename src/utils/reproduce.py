@@ -6,7 +6,7 @@ Owner: Omar Hany Adel (24100597), Role 1: Tech Lead.
     python -m src.utils.reproduce
 
 Steps (each one is skipped when its output already exists):
-  1. Download PlantVillage (TFDS by default, or a local zip) into data/raw/plantvillage.
+  1. Download PlantVillage (authors' GitHub repository by default, TFDS, or a local zip) into data/raw/plantvillage.
   2. Download the released final model (models/plant_disease_model.keras) from
      ``output.final_model_url`` in configs/default_config.yaml.
   3. Rebuild the same leak-free 70/15/15 split (fixed seed from the config) and check it.
@@ -31,21 +31,23 @@ from src.utils.config import PROJECT_ROOT, load_experiment_config
 REFERENCE_KEYS = ("accuracy", "macro_f1", "macro_precision", "macro_recall", "macro_auc")
 
 
-def ensure_dataset(raw_dir: Path, source: str = "tfds", zip_path: Optional[str] = None) -> None:
+def ensure_dataset(raw_dir: Path, source: str = "github", zip_path: Optional[str] = None) -> None:
     """Downloads or extracts PlantVillage into raw_dir unless it already holds class folders."""
     if raw_dir.is_dir() and any(p.is_dir() for p in raw_dir.iterdir()):
         n = sum(1 for p in raw_dir.iterdir() if p.is_dir())
         print(f"[1/5] Dataset found in {raw_dir} ({n} class folders).")
         return
-    from data.download_data import download_tfds, extract_local_zip
+    from data.download_data import download_github, download_tfds, extract_local_zip
 
     print(f"[1/5] Dataset missing; fetching it with source={source} ...")
     if source == "zip":
         if not zip_path:
             raise ValueError("--zip-path is required with --data-source zip")
         extract_local_zip(Path(zip_path), raw_dir)
-    else:
+    elif source == "tfds":
         download_tfds(raw_dir)
+    else:
+        download_github(raw_dir)
 
 
 def ensure_model(model_path: Path, url: Optional[str]) -> None:
@@ -114,7 +116,7 @@ def main() -> None:
     parser.add_argument("--config", default="configs/default_config.yaml", help="Config with data/output settings")
     parser.add_argument("--model", default=None, help="Final model path (default: output.final_model_path)")
     parser.add_argument("--model-url", default=None, help="Override output.final_model_url")
-    parser.add_argument("--data-source", choices=["tfds", "zip"], default="tfds", help="Where to get the images")
+    parser.add_argument("--data-source", choices=["github", "tfds", "zip"], default="github", help="Where to get the images")
     parser.add_argument("--zip-path", default=None, help="Local PlantVillage zip when --data-source zip")
     parser.add_argument("--skip-baselines", action="store_true", help="Evaluate only the final model")
     parser.add_argument("--output-dir", default="experiments/evaluation_reproduced", help="Where to write the new metrics")

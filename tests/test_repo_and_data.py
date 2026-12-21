@@ -1,7 +1,7 @@
 """
 tests/test_repo_and_data.py
 Owners: Omar Hany Adel (24100597 — Tech Lead, repo & config integrity)
-        & Adham Mohamed Waheed (24100500 — Data Engineer, smoke-test, dedup & leakage tests)
+        & Adham Mohamed Waheed (24100500 — Data Engineer, download, dedup & leakage tests)
 """
 
 import ast
@@ -21,7 +21,6 @@ from PIL import Image
 from data.download_data import (
     PLANT_VILLAGE_CLASSES,
     _flatten_nested_plantvillage_dir,
-    create_smoke_test_dataset,
     verify_dataset,
 )
 
@@ -35,6 +34,13 @@ def all_notebooks():
     return sorted((REPO_ROOT / "notebooks").glob("*.ipynb")) + sorted(
         (REPO_ROOT / "experiments" / "notebooks").glob("*.ipynb")
     )
+
+
+def write_class_folders(root, classes=PLANT_VILLAGE_CLASSES):
+    """Writes one tiny image per class folder: a throw-away fixture for unit tests only."""
+    for i, name in enumerate(classes):
+        (root / name).mkdir(parents=True)
+        Image.fromarray(np.full((8, 8, 3), i, dtype=np.uint8)).save(root / name / "leaf.png")
 
 
 class TestRepositoryIntegrity(unittest.TestCase):
@@ -326,20 +332,39 @@ class TestRepositoryIntegrity(unittest.TestCase):
                 _sys.modules.pop("streamlit", None)
 
 
-class TestSmokeDataAcquisition(unittest.TestCase):
-    """Tests synthetic dataset generation, flattening, and corruption detection."""
+class TestDataAcquisition(unittest.TestCase):
+    """Tests installing the 38 class folders, flattening, and corruption detection."""
 
-    def test_smoke_test_generation_and_verification(self):
+    def test_verify_dataset_detects_corrupt_files(self):
         with tempfile.TemporaryDirectory() as tmp:
             dest = Path(tmp) / "plantvillage"
-            create_smoke_test_dataset(dest, samples_per_class=2)
+            write_class_folders(dest)
             self.assertTrue(verify_dataset(dest))
-            self.assertEqual(len([d for d in dest.iterdir() if d.is_dir()]), 38)
 
             # Corrupt one file and ensure verify_dataset catches it
             bad_file = dest / PLANT_VILLAGE_CLASSES[0] / "corrupt.jpg"
             bad_file.write_bytes(b"not an image")
             self.assertFalse(verify_dataset(dest))
+
+    def test_install_color_images_requires_all_38_classes(self):
+        from data.download_data import _install_color_images
+
+        with tempfile.TemporaryDirectory() as tmp:
+            source, dest = Path(tmp) / "color", Path(tmp) / "raw"
+            write_class_folders(source, PLANT_VILLAGE_CLASSES[:15])
+            with self.assertRaises(RuntimeError):
+                _install_color_images(source, dest)
+            write_class_folders(source, PLANT_VILLAGE_CLASSES[15:])
+            self.assertEqual(_install_color_images(source, dest), 38)
+
+    def test_missing_dataset_is_an_error_and_never_replaced_by_generated_images(self):
+        from src.train import ensure_raw_data
+
+        with tempfile.TemporaryDirectory() as tmp:
+            raw_dir = Path(tmp) / "raw"
+            with self.assertRaises(FileNotFoundError):
+                ensure_raw_data({"data": {"raw_dir": str(raw_dir)}})
+            self.assertFalse(raw_dir.exists())
 
     def test_flatten_nested_plantvillage_dir(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -358,7 +383,6 @@ class TestSmokeDataAcquisition(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             dest = tmp_path / "raw_plantvillage"
-            create_smoke_test_dataset(dest, samples_per_class=1)
 
             staging = tmp_path / "staging" / "Plant_leaf_diseases_dataset_with_augmentation"
             for folder in ("Tomato___healthy", "Cherry___healthy", "Background_without_leaves"):
@@ -371,8 +395,7 @@ class TestSmokeDataAcquisition(unittest.TestCase):
                     if p.is_file():
                         zf.write(p, p.relative_to(tmp_path / "staging"))
 
-            extract_local_zip(zip_file, dest, replace_smoke=True)
-            self.assertEqual(list(dest.rglob("smoke_*.png")), [])
+            extract_local_zip(zip_file, dest)
             self.assertFalse((dest / "Plant_leaf_diseases_dataset_with_augmentation").exists())
             self.assertFalse((dest / "Background_without_leaves").exists())
             self.assertFalse((dest / "Cherry___healthy").exists())
@@ -384,6 +407,19 @@ class TestSmokeDataAcquisition(unittest.TestCase):
 @unittest.skipUnless(HAS_PANDAS and HAS_SKLEARN, "pandas and scikit-learn required")
 class TestDataPipelineAndLeakage(unittest.TestCase):
     """Tests src.data scanning, hash-grouped splitting, leakage checks, and preprocessing."""
+
+    def test_photos_of_one_leaf_form_one_split_group(self):
+        """Same leaf id or same hash joins images, and the links chain."""
+        from src.data import assign_split_groups, leaf_id_for_image
+
+        leaf_map = {"rs_hl 0001": ["Tomato___healthy:::7.0", "Potato___healthy:::3.0"]}
+        self.assertEqual(
+            leaf_id_for_image("x/uuid___RS_HL 0001.JPG", "Potato___healthy", leaf_map), "Potato___healthy:::3.0"
+        )
+        self.assertEqual(leaf_id_for_image("x/uuid___other.JPG", "Potato___healthy", leaf_map), "")
+        groups = assign_split_groups(["a", "b", "b", "c", "d"], ["L1", "L1", "L2", "L2", ""])
+        self.assertEqual(len(set(groups[:4])), 1)
+        self.assertNotEqual(groups[4], groups[0])
 
     def test_near_duplicate_hash_is_orientation_invariant(self):
         """Rotated, flipped, resized and re-compressed copies share one hash; other images do not."""

@@ -1,19 +1,25 @@
 """
 data/download_data.py
 Owner: Adham Mohamed Waheed (24100500) — Role 2: Data Engineer
-Work Package: Dataset acquisition (Kaggle CLI), smoke-test generator, folder normalization,
-and image integrity verification.
+Work Package: Real-dataset acquisition (GitHub / Kaggle / TFDS / local zip / PlantDoc),
+folder normalization, and image integrity verification.
 """
 
 import argparse
+import os
 import shutil
+import stat
 import subprocess
 import sys
 import zipfile
 from pathlib import Path
 
-import numpy as np
 from PIL import Image
+
+PLANT_VILLAGE_REPO = "https://github.com/spMohanty/PlantVillage-Dataset.git"
+KAGGLE_DATASET = "abdallahalidev/plantvillage-dataset"
+# Maps each original photo name to the physical leaf it shows; src.data uses it for splitting.
+LEAF_MAP_NAME = "leaf-map.json"
 
 MENDELEY_CLASS_ALIASES = {
     "Cherry___Powdery_mildew": "Cherry_(including_sour)___Powdery_mildew",
@@ -43,29 +49,6 @@ PLANT_VILLAGE_CLASSES = [
     "Tomato___Tomato_Yellow_Leaf_Curl_Virus", "Tomato___Tomato_mosaic_virus",
     "Tomato___healthy",
 ]
-
-
-def create_smoke_test_dataset(dest_dir: Path, samples_per_class: int = 10) -> None:
-    """
-    Creates a small synthetic dataset of valid PNG images across all 38 classes
-    for immediate end-to-end verification of pipelines and tests without multi-GB downloads.
-    """
-    print(f"Creating smoke-test dataset at {dest_dir} with {samples_per_class} samples/class...")
-    rng = np.random.default_rng(42)
-    for cls_idx, cls in enumerate(PLANT_VILLAGE_CLASSES):
-        cls_dir = dest_dir / cls
-        cls_dir.mkdir(parents=True, exist_ok=True)
-        for i in range(samples_per_class):
-            img_path = cls_dir / f"smoke_{i:03d}.png"
-            if not img_path.exists():
-                base_color = np.array(
-                    [(34 + cls_idx * 3) % 200, 139, (34 + cls_idx * 5) % 200],
-                    dtype=np.int16,
-                )
-                noise = rng.integers(-25, 26, (224, 224, 3), dtype=np.int16)
-                img_arr = np.clip(base_color + noise, 0, 255).astype(np.uint8)
-                Image.fromarray(img_arr).save(img_path)
-    print(f"Smoke test dataset ready at {dest_dir} ({len(PLANT_VILLAGE_CLASSES) * samples_per_class} images total).")
 
 
 def _merge_move_dir(src_dir: Path, dst_dir: Path) -> None:
@@ -125,24 +108,13 @@ def normalize_mendeley_folders(dest_dir: Path) -> None:
             _merge_move_dir(alias_dir, dest_dir / canonical)
 
 
-def extract_local_zip(zip_path: Path, dest_dir: Path, replace_smoke: bool = True) -> Path:
+def extract_local_zip(zip_path: Path, dest_dir: Path) -> Path:
     """Extracts a local PlantVillage/Mendeley zip archive and normalizes its 38 class folders."""
     archive = Path(zip_path).expanduser().resolve()
     if not archive.is_file():
         raise FileNotFoundError(f"Dataset zip archive not found: {archive}")
 
     dest_dir.mkdir(parents=True, exist_ok=True)
-    if replace_smoke:
-        removed_smoke = 0
-        for smoke_file in dest_dir.rglob("smoke_*.png"):
-            smoke_file.unlink()
-            removed_smoke += 1
-        for d in sorted((p for p in dest_dir.iterdir() if p.is_dir()), key=lambda p: p.name):
-            if not any(d.iterdir()):
-                d.rmdir()
-        if removed_smoke:
-            print(f"Removed {removed_smoke} placeholder smoke-test images before extraction.")
-
     print(f"Extracting local dataset zip: {archive} -> {dest_dir}")
     dest_root = dest_dir.resolve()
     with zipfile.ZipFile(archive, "r") as zf:
@@ -158,23 +130,63 @@ def extract_local_zip(zip_path: Path, dest_dir: Path, replace_smoke: bool = True
     return dest_dir
 
 
-def download_kaggle(dest_dir: Path) -> None:
-    """Downloads PlantVillage dataset using Kaggle CLI and normalizes folder layout."""
+def _install_color_images(color_dir: Path, dest_dir: Path) -> int:
+    """Moves the 38 class folders of an RGB PlantVillage copy into dest_dir; returns the image count."""
+    missing = [name for name in PLANT_VILLAGE_CLASSES if not (color_dir / name).is_dir()]
+    if missing:
+        raise RuntimeError(f"{color_dir} is not the 38-class PlantVillage release; missing folders: {missing}")
     dest_dir.mkdir(parents=True, exist_ok=True)
-    dataset_name = "emmarex/plantdisease"
-    print(f"Executing Kaggle API command for dataset: {dataset_name}...")
+    for name in PLANT_VILLAGE_CLASSES:
+        _merge_move_dir(color_dir / name, dest_dir / name)
+    return sum(1 for name in PLANT_VILLAGE_CLASSES for f in (dest_dir / name).iterdir() if f.is_file())
+
+
+def _remove_clone(clone_dir: Path) -> None:
+    """Deletes a temporary git clone, including the read-only pack files git creates on Windows."""
+    def _retry_writable(func, path, _exc):
+        os.chmod(path, stat.S_IWRITE)
+        func(path)
+
+    if clone_dir.exists():
+        shutil.rmtree(clone_dir, onerror=_retry_writable)
+
+
+def download_github(dest_dir: Path) -> None:
+    """
+    Downloads the 38 RGB class folders and leaf-map.json from the PlantVillage authors'
+    repository. Needs only git: no account and no TensorFlow Datasets. The segmented and
+    grayscale copies are skipped (sparse checkout).
+    """
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    clone_dir = dest_dir.parent / "_plantvillage_clone"
+    _remove_clone(clone_dir)
+    print(f"Downloading PlantVillage colour images from {PLANT_VILLAGE_REPO} ...")
     try:
         subprocess.run(
-            ["kaggle", "datasets", "download", "-d", dataset_name, "-p", str(dest_dir), "--unzip"],
+            ["git", "clone", "--depth", "1", "--filter=blob:none", "--sparse", PLANT_VILLAGE_REPO, str(clone_dir)],
             check=True,
         )
-        _flatten_nested_plantvillage_dir(dest_dir)
-        print(f"Dataset successfully downloaded and extracted to {dest_dir}")
-    except FileNotFoundError:
-        print("Error: 'kaggle' CLI is not installed or not in PATH.", file=sys.stderr)
-        print("Install via: pip install kaggle, and configure ~/.kaggle/kaggle.json", file=sys.stderr)
-    except subprocess.CalledProcessError as e:
-        print(f"Kaggle download failed with code {e.returncode}.", file=sys.stderr)
+        subprocess.run(
+            ["git", "-C", str(clone_dir), "-c", "core.longpaths=true", "sparse-checkout", "set", "raw/color"],
+            check=True,
+        )
+        shutil.copy2(clone_dir / "leaf-map.json", dest_dir / LEAF_MAP_NAME)
+        total = _install_color_images(clone_dir / "raw" / "color", dest_dir)
+    finally:
+        _remove_clone(clone_dir)
+    print(f"PlantVillage ready at {dest_dir}: {total} images in {len(PLANT_VILLAGE_CLASSES)} classes.")
+
+
+def download_kaggle(dest_dir: Path) -> None:
+    """Downloads the 38-class Kaggle mirror with kagglehub and keeps its colour images."""
+    import kagglehub
+
+    root = Path(kagglehub.dataset_download(KAGGLE_DATASET))
+    color_dir = next((p for p in root.rglob("color") if p.is_dir()), None)
+    if color_dir is None:
+        raise RuntimeError(f"No 'color' folder found in the Kaggle download at {root}")
+    total = _install_color_images(color_dir, dest_dir)
+    print(f"PlantVillage ready at {dest_dir}: {total} images in {len(PLANT_VILLAGE_CLASSES)} classes.")
 
 
 def download_tfds(dest_dir: Path) -> None:
@@ -256,14 +268,14 @@ def download_plantdoc(dest_dir: Path = Path("data/external/plantdoc")) -> Path:
 
 
 def main() -> None:
-    """CLI entry point for dataset acquisition (Kaggle/TFDS/local zip/PlantDoc/smoke-test) and verification."""
+    """CLI entry point for dataset acquisition (GitHub/Kaggle/TFDS/local zip/PlantDoc) and verification."""
     parser = argparse.ArgumentParser(description="PlantVillage Data Download and Verification")
     parser.add_argument("--dest", type=str, default="data/raw/plantvillage", help="Destination path for raw images")
     parser.add_argument(
         "--source",
-        choices=["kaggle", "tfds", "zip", "plantdoc", "smoke-test", "verify"],
-        default="smoke-test",
-        help="Data source mode: kaggle, tfds, zip, plantdoc, smoke-test, or verify",
+        choices=["github", "kaggle", "tfds", "zip", "plantdoc", "verify"],
+        default="github",
+        help="Data source mode: github (default, no account needed), kaggle, tfds, zip, plantdoc, or verify",
     )
     parser.add_argument(
         "--zip-path",
@@ -271,7 +283,6 @@ def main() -> None:
         default=None,
         help="Path to local dataset archive (e.g. Plant_leaf_diseases_dataset_with_augmentation.zip) when using --source zip",
     )
-    parser.add_argument("--samples-per-class", type=int, default=10, help="Samples per class for smoke-test")
 
     args = parser.parse_args()
     dest_path = Path(args.dest)
@@ -280,6 +291,9 @@ def main() -> None:
         if not args.zip_path:
             raise ValueError("--zip-path is required when --source zip is selected.")
         extract_local_zip(Path(args.zip_path), dest_path)
+        verify_dataset(dest_path)
+    elif args.source == "github":
+        download_github(dest_path)
         verify_dataset(dest_path)
     elif args.source == "kaggle":
         download_kaggle(dest_path)
@@ -290,9 +304,6 @@ def main() -> None:
     elif args.source == "plantdoc":
         ext_dest = Path("data/external/plantdoc") if str(args.dest) == "data/raw/plantvillage" else dest_path
         download_plantdoc(ext_dest)
-    elif args.source == "smoke-test":
-        create_smoke_test_dataset(dest_path, samples_per_class=args.samples_per_class)
-        verify_dataset(dest_path)
     elif args.source == "verify":
         verify_dataset(dest_path)
 

@@ -6,7 +6,7 @@
 - **Task**: 38-class plant disease classification from RGB leaf images
 - **Total Images**: ~54,303 images
 - **Classes**: 38 classes spanning 14 crop species (Apple, Blueberry, Cherry, Corn, Grape, Orange, Peach, Bell Pepper, Potato, Raspberry, Soybean, Squash, Strawberry, Tomato)
-- **License**: Public Domain (CC0 1.0 Universal)
+- **License**: CC BY-SA 3.0 (authors' dataset card)
 - **Reference**: Hughes, D., & Salathé, M. (2015). An open access repository of images on plant health to enable the development of mobile disease diagnostics. *arXiv:1511.08060*.
 
 ## Storage Guidelines
@@ -15,21 +15,19 @@
 
 ## Download Methods
 
-### Option 1: Using the automated download script
-Run:
+### Option 1: Authors' repository (default)
+Needs only `git`; downloads the 38 colour class folders and `leaf-map.json`:
+```bash
+python data/download_data.py
+```
+`leaf-map.json` tells which photos show the same physical leaf. `src/data.py` uses it to keep
+all photos of one leaf in the same split.
+
+### Option 2: Kaggle mirror
 ```bash
 python data/download_data.py --source kaggle
 ```
-or for generating a small local mock dataset for smoke testing the whole pipeline:
-```bash
-python data/download_data.py --source smoke-test
-```
-
-### Option 2: Kaggle CLI
-```bash
-kaggle datasets download -d emmarex/plantdisease -p data/raw/
-unzip data/raw/plantdisease.zip -d data/raw/plantvillage/
-```
+This uses `abdallahalidev/plantvillage-dataset` (38 classes) and has no leaf map.
 
 ### Option 3: TensorFlow Datasets (TFDS)
 ```python

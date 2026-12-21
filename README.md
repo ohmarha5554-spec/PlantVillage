@@ -20,7 +20,8 @@ An end-to-end, leak-free deep learning pipeline to detect and classify plant dis
 Smallholder farmers and agricultural extension officers need an affordable, fast screening tool to diagnose leaf infections before outbreaks spread across a field. Given a raw RGB leaf photograph resized to `(224, 224, 3)` and normalized to `[0, 1]`, our model outputs a 38-way Softmax probability distribution trained with `categorical_crossentropy` loss across 14 crop species and 38 healthy/diseased classes. Missing an active infection (false negative) allows pathogens such as Late Blight to destroy an entire harvest, whereas misclassifying a healthy leaf as diseased (false positive) causes unnecessary fungicide cost and environmental runoff; because false negatives carry the higher agronomic cost and class frequencies in PlantVillage vary by 36.23× (`152` vs. `5,507` images across `54,305` verified images; `15,084` healthy vs. `39,221` diseased), we select **Macro-F1** and **Per-Class Recall** as our primary metrics rather than raw accuracy alone.
 
 ### Dataset Links
-- **Kaggle (Primary RGB Archive, 54,303 images, 38 classes):** [emmarex/plantdisease](https://www.kaggle.com/datasets/emmarex/plantdisease)
+- **Authors' repository (used by `data/download_data.py`, RGB images, 38 classes, with leaf ids):** [spMohanty/PlantVillage-Dataset](https://github.com/spMohanty/PlantVillage-Dataset)
+- **Kaggle mirror (38 classes):** [abdallahalidev/plantvillage-dataset](https://www.kaggle.com/datasets/abdallahalidev/plantvillage-dataset)
 - **TensorFlow Datasets (TFDS):** [plant_village catalog](https://www.tensorflow.org/datasets/catalog/plant_village)
 - **Mendeley Data (Raw Mirror):** [Plant Leaf Diseases Dataset](https://data.mendeley.com/datasets/tywbtsjrjv/1)
 - **Original Paper:** [Hughes & Salathé (2015), arXiv:1511.08060](https://arxiv.org/abs/1511.08060)
@@ -50,8 +51,8 @@ PlantVillage/
 │   ├── tuning_optimizer_{sgd,sgd_momentum,adam}.yaml # [Shahd Emad Eldeen Mossad | 24100568] Optimizer study
 │   └── ablation_no_dropout.yaml             # [Nouran Reda Moustafa | 24100658] Dropout regularization ablation config
 ├── data/                                    # [Adham Mohamed Waheed | 24100500] Acquisition script & guide (no large raw data in git)
-│   ├── README.md                            # [Adham Mohamed Waheed | 24100500] Dataset guide & CC0 license details
-│   └── download_data.py                     # [Adham Mohamed Waheed | 24100500] Kaggle/TFDS download, smoke-test & verification
+│   ├── README.md                            # [Adham Mohamed Waheed | 24100500] Dataset guide & license details
+│   └── download_data.py                     # [Adham Mohamed Waheed | 24100500] GitHub/Kaggle/TFDS download & verification
 ├── notebooks/                               # EDA and results only; both import from src/
 │   ├── 01_eda.ipynb                         # [Khaled Mohamed Ahmed (24100541) & Adham Mohamed Waheed (24100500)] EDA & leakage checks
 │   └── 02_results.ipynb                     # [Omar Hany Adel (24100597) & All Team] Consolidated results, ablations & error analysis
@@ -192,19 +193,20 @@ pip install -r requirements.txt
 ```bash
 python -m src.utils.reproduce
 ```
-It downloads PlantVillage (TFDS) and the released final model (`output.final_model_url` in `configs/default_config.yaml`), rebuilds the same leak-free 70/15/15 split with seed 42, evaluates the final model and both baselines once on `test.csv`, and prints `MATCH`/`DIFF` against the committed `experiments/evaluation/test_metrics.json`.
+It downloads PlantVillage (authors' GitHub repository) and the released final model (`output.final_model_url` in `configs/default_config.yaml`), rebuilds the same leak-free 70/15/15 split with seed 42, evaluates the final model and both baselines once on `test.csv`, and prints `MATCH`/`DIFF` against the committed `experiments/evaluation/test_metrics.json`.
 - **Full retraining of the final configuration over 3 seeds, then test evaluation:**
 ```bash
 python -m src.train --reproduce
 ```
-*(After downloading the dataset once via `python data/download_data.py --source kaggle` or `--source tfds`. For an instant CPU pipeline dry-run on synthetic data, pass `--smoke-test --epochs 2`. To evaluate an already-saved final model alongside baselines, run `python -m src.evaluate --model models/plant_disease_model.keras --include-baselines`.)*
+*(After downloading the dataset once via `python data/download_data.py`. To evaluate an already-saved final model alongside baselines, run `python -m src.evaluate --model models/plant_disease_model.keras --include-baselines`.)*
 
-### Step 1: Download or Generate Dataset
-Generate a quick local smoke-test dataset (all 38 classes) for immediate pipeline verification:
+### Step 1: Download the Dataset
+Download the real PlantVillage images into `data/raw/plantvillage` (needs only `git`, no account):
 ```bash
-python data/download_data.py --source smoke-test
+python data/download_data.py
 ```
-Or extract a local PlantVillage/Mendeley `.zip` archive (automatically removing `Background_without_leaves` and normalizing folder names) or download via Kaggle / TFDS:
+The pipeline has no synthetic-data mode: training stops with an error when the images are missing.
+Alternatively, extract a local PlantVillage/Mendeley `.zip` archive (automatically removing `Background_without_leaves` and normalizing folder names) or download via Kaggle / TFDS:
 ```bash
 python data/download_data.py --source zip --zip-path path/to/Plant_leaf_diseases_dataset_with_augmentation.zip
 # or via Kaggle / TFDS:
@@ -283,7 +285,7 @@ python -m src.evaluate --all-models --include-baselines
 ### Step 5: Single-Image Inference CLI
 Run inference on a raw leaf image and report confidence, latency (ms), and model size (MB):
 ```bash
-python -m src.predict --image data/raw/plantvillage/Tomato___Late_blight/smoke_000.png
+python -m src.predict --image path/to/leaf.jpg
 ```
 
 ### Step 6: Launch Interactive Web Demo
@@ -338,6 +340,6 @@ If running on Windows without local CUDA/TensorFlow support, open [`experiments/
 
 ## 7. Citation & Dataset License
 - **Dataset:** Hughes, D., & Salathé, M. (2015). *An open access repository of images on plant health to enable the development of mobile disease diagnostics.* [arXiv:1511.08060](https://arxiv.org/abs/1511.08060).
-- **Dataset Mirrors:** [Kaggle](https://www.kaggle.com/datasets/emmarex/plantdisease) · [TensorFlow Datasets](https://www.tensorflow.org/datasets/catalog/plant_village) · [Mendeley](https://data.mendeley.com/datasets/tywbtsjrjv/1).
-- **License:** Creative Commons Zero (CC0 1.0 Universal) — Public Domain Dedication.
+- **Dataset Mirrors:** [GitHub](https://github.com/spMohanty/PlantVillage-Dataset) · [Kaggle](https://www.kaggle.com/datasets/abdallahalidev/plantvillage-dataset) · [TensorFlow Datasets](https://www.tensorflow.org/datasets/catalog/plant_village) · [Mendeley](https://data.mendeley.com/datasets/tywbtsjrjv/1).
+- **License:** CC BY-SA 3.0, as declared in the authors' [dataset card](https://huggingface.co/datasets/mohanty/PlantVillage). Attribution above; images redistributed in `app/samples/` keep this licence.
 - **Pretrained Weights:** ResNet-50 and VGG16 ImageNet weights provided via `tf.keras.applications`.

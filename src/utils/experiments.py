@@ -463,7 +463,6 @@ def run_study(
     author: Optional[str] = None,
     base_config_path: Path = DEFAULT_CONFIG_PATH,
     epochs_override: Optional[int] = None,
-    smoke_test: bool = False,
     data_dir: Optional[str] = None,
     data_zip: Optional[str] = None,
 ) -> Any:
@@ -477,7 +476,7 @@ def run_study(
             data_section["raw_dir"] = str(data_dir)
     if data_zip:
         data_section["zip_path"] = str(data_zip)
-    ensure_raw_data(default_cfg, smoke_test=smoke_test)
+    ensure_raw_data(default_cfg)
     if study not in ALL_STUDIES:
         raise ValueError(f"Unknown study '{study}'. Choose from: {', '.join(ALL_STUDIES)}")
     print(f"Running study '{study}' ({STUDY_DESCRIPTIONS.get(study, study)})")
@@ -535,11 +534,6 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         help="Optional epoch override (e.g., 2 for quick validation runs).",
     )
     parser.add_argument(
-        "--smoke-test",
-        action="store_true",
-        help="Generate synthetic smoke-test images if raw_dir is empty.",
-    )
-    parser.add_argument(
         "--data-dir",
         type=str,
         default=None,
@@ -563,7 +557,6 @@ def main() -> None:
         author=args.author,
         base_config_path=args.base_config,
         epochs_override=args.epochs,
-        smoke_test=args.smoke_test,
         data_dir=args.data_dir,
         data_zip=args.data_zip,
     )

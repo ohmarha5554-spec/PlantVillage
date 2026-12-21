@@ -12,6 +12,7 @@ import hashlib
 import json
 import math
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Set, Tuple, Union
 
@@ -26,6 +27,7 @@ if TYPE_CHECKING:
 
 
 VALID_IMAGE_EXTENSIONS = (".jpg", ".jpeg", ".png")
+LEAF_MAP_NAME = "leaf-map.json"
 
 
 def _require_tensorflow():
@@ -84,6 +86,43 @@ def compute_image_hash(image_path: Union[str, Path], hash_size: int = 8) -> str:
             diff = view[:, 1:] > view[:, :-1]
             candidates.append(hashlib.md5(diff.tobytes()).hexdigest())
     return min(candidates)
+
+
+def load_leaf_map(data_dir: Union[str, Path]) -> Dict[str, List[str]]:
+    """Reads the dataset authors' leaf-map.json (photo name -> physical leaf ids); {} when absent."""
+    path = Path(data_dir) / LEAF_MAP_NAME
+    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+
+
+def leaf_id_for_image(image_path: Union[str, Path], label: str, leaf_map: Dict[str, List[str]]) -> str:
+    """
+    Returns the physical-leaf id of a PlantVillage photo, or "" when it is not in the map.
+    Files are named "<uuid>___<photo name>.JPG"; the map is keyed by the lower-case photo name.
+    """
+    photo_name = Path(image_path).stem.split("___")[-1].strip().lower()
+    return next((leaf for leaf in leaf_map.get(photo_name, []) if leaf.startswith(f"{label}:::")), "")
+
+
+def assign_split_groups(hashes: List[str], leaf_ids: List[str]) -> List[str]:
+    """
+    Joins images that share a near-duplicate hash OR a physical leaf into one group
+    (union-find, so links chain), and returns a group id per image. split_dataset keeps
+    each group inside a single split.
+    """
+    parent = list(range(len(hashes)))
+
+    def find(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    first_seen: Dict[Tuple[str, str], int] = {}
+    for i, (img_hash, leaf) in enumerate(zip(hashes, leaf_ids)):
+        for key in (("hash", img_hash), ("leaf", leaf)):
+            if key[1]:
+                parent[find(i)] = find(first_seen.setdefault(key, i))
+    return [hashes[find(i)] or f"image-{find(i)}" for i in range(len(hashes))]
 
 
 def find_corrupted_images(data_dir: Union[str, Path]) -> Set[str]:
@@ -155,11 +194,12 @@ def scan_and_catalog_dataset(
     Scans the raw class-folder dataset directory, verifies readability,
     and computes perceptual hashes for duplicate-safe splitting.
 
-    Returns a DataFrame with columns: ['filepath', 'label', 'class_idx', 'hash'].
+    Returns a DataFrame with columns: ['filepath', 'label', 'class_idx', 'hash', 'group'].
+    'group' joins near-duplicates and photos of the same physical leaf (assign_split_groups).
     """
     data_path = Path(data_dir)
     if not data_path.exists():
-        return pd.DataFrame(columns=["filepath", "label", "class_idx", "hash"])
+        return pd.DataFrame(columns=["filepath", "label", "class_idx", "hash", "group"])
 
     classes, image_files = _list_class_images(data_path)
     class_to_idx = {cls_name: i for i, cls_name in enumerate(classes)}
@@ -168,24 +208,30 @@ def scan_and_catalog_dataset(
     if skip_exact_duplicates:
         _, skip_dups = find_duplicates(data_path)
 
-    records = []
-    for cls_name, img_file in image_files:
-        resolved = str(img_file.resolve())
-        if resolved in skip_dups:
-            continue
+    kept = [(cls_name, img) for cls_name, img in image_files if str(img.resolve()) not in skip_dups]
+    # Image decoding releases the GIL, so threads speed up hashing; map() keeps the file order.
+    with ThreadPoolExecutor() as pool:
+        hashes = list(pool.map(compute_image_hash, [img for _, img in kept]))
 
-        img_hash = compute_image_hash(img_file)
+    leaf_map = load_leaf_map(data_path)
+    records = []
+    leaf_ids = []
+    for (cls_name, img_file), img_hash in zip(kept, hashes):
         if skip_corrupted and not img_hash:
             continue
 
+        leaf_ids.append(leaf_id_for_image(img_file, cls_name, leaf_map))
         records.append({
-            "filepath": resolved,
+            "filepath": str(img_file.resolve()),
             "label": cls_name,
             "class_idx": class_to_idx[cls_name],
             "hash": img_hash,
         })
 
-    return pd.DataFrame(records)
+    catalog = pd.DataFrame(records)
+    if not catalog.empty:
+        catalog["group"] = assign_split_groups(catalog["hash"].tolist(), leaf_ids)
+    return catalog
 
 
 def build_dataframe(
@@ -276,8 +322,9 @@ def split_dataset(
 ) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """
     Splits dataset into stratified Train/Val/Test (70/15/15 by default),
-    grouping by perceptual hash so duplicate/near-duplicate images stay in
-    the exact same split to eliminate data leakage.
+    keeping every group in one split to eliminate data leakage. A group is the
+    'group' column (same physical leaf or near-duplicate) when the catalog has it,
+    otherwise the perceptual 'hash' alone.
     """
     if not np.isclose(train_ratio + val_ratio + test_ratio, 1.0):
         raise ValueError("Split ratios must sum to 1.0.")
@@ -285,8 +332,9 @@ def split_dataset(
     path_col = resolve_path_column(df)
     label_col = resolve_label_id_column(df)
 
-    if "hash" in df.columns and df["hash"].astype(bool).all():
-        grouped = df.groupby("hash", sort=True).agg({
+    group_col = "group" if "group" in df.columns else "hash"
+    if group_col in df.columns and df[group_col].astype(bool).all():
+        grouped = df.groupby(group_col, sort=True).agg({
             path_col: list,
             "label": "first",
             label_col: "first",
@@ -315,9 +363,9 @@ def split_dataset(
                 random_state=random_state,
             )
 
-            train_df = df[df["hash"].isin(train_groups["hash"])].copy().reset_index(drop=True)
-            val_df = df[df["hash"].isin(val_groups["hash"])].copy().reset_index(drop=True)
-            test_df = df[df["hash"].isin(test_groups["hash"])].copy().reset_index(drop=True)
+            train_df = df[df[group_col].isin(train_groups[group_col])].copy().reset_index(drop=True)
+            val_df = df[df[group_col].isin(val_groups[group_col])].copy().reset_index(drop=True)
+            test_df = df[df[group_col].isin(test_groups[group_col])].copy().reset_index(drop=True)
             return train_df, val_df, test_df
 
     test_and_val_ratio = val_ratio + test_ratio
@@ -397,6 +445,16 @@ def verify_no_leakage(
         }
         assert all(v == 0 for v in hash_overlap.values()), f"Hash leakage detected: {hash_overlap}"
 
+    group_overlap = {"train_val": 0, "train_test": 0, "val_test": 0}
+    if all("group" in split.columns for split in (train_df, val_df, test_df)):
+        train_g, val_g, test_g = (set(split["group"].astype(str)) for split in (train_df, val_df, test_df))
+        group_overlap = {
+            "train_val": len(train_g & val_g),
+            "train_test": len(train_g & test_g),
+            "val_test": len(val_g & test_g),
+        }
+        assert all(v == 0 for v in group_overlap.values()), f"Same-leaf leakage detected: {group_overlap}"
+
     train_labels = set(train_df["label"].astype(str))
     unseen_val = set(val_df["label"].astype(str)) - train_labels
     unseen_test = set(test_df["label"].astype(str)) - train_labels
@@ -411,6 +469,7 @@ def verify_no_leakage(
         "test_count": len(test_df),
         "path_overlap": path_overlap,
         "hash_overlap": hash_overlap,
+        "group_overlap": group_overlap,
         "num_classes": len(train_labels),
     }
 
@@ -812,7 +871,7 @@ def save_preprocessing_config(
         "num_classes": int(num_classes),
         "class_names_path": str(class_names_path).replace("\\", "/"),
         "split_ratios": split_ratios or {"train": 0.70, "val": 0.15, "test": 0.15},
-        "deduplication": "orientation_invariant_dHash_grouped_split",
+        "deduplication": "same_leaf_and_orientation_invariant_dHash_grouped_split",
         "random_seed": int(seed),
     }
     with open(dest, "w", encoding="utf-8") as f:

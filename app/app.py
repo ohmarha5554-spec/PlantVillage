@@ -6,10 +6,8 @@ Work Package: Live interactive Streamlit demo application built on top of src.pr
 
 import json
 import sys
-import time
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 import streamlit as st
 from PIL import Image
@@ -18,8 +16,6 @@ from PIL import Image
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
-
-from data.download_data import PLANT_VILLAGE_CLASSES
 
 st.set_page_config(
     page_title="PlantVillage Leaf Disease Classifier",
@@ -218,57 +214,19 @@ def _render_evaluation_tab() -> None:
 
 @st.cache_resource
 def load_predictor(model_path_str: str):
-    """Loads PlantDiseasePredictor for a trained model, or falls back to demo mode."""
+    """Loads PlantDiseasePredictor for a trained model; returns None when no checkpoint exists."""
     model_path = Path(model_path_str)
     class_names_path = PROJECT_ROOT / "models" / "class_names.json"
+    if not (model_path.exists() and class_names_path.exists()):
+        return None
+    from src.predict import PlantDiseasePredictor
 
-    if model_path.exists() and class_names_path.exists():
-        try:
-            from src.predict import PlantDiseasePredictor
-            return PlantDiseasePredictor(str(model_path), str(class_names_path)), "Trained Model"
-        except Exception as exc:
-            st.warning(f"Could not load trained model ({exc}). Falling back to demonstration mode.")
+    return PlantDiseasePredictor(str(model_path), str(class_names_path))
 
-    class MockPredictor:
-        """Synthetic fallback when no trained .keras weights exist locally."""
 
-        def __init__(self):
-            self.class_names = PLANT_VILLAGE_CLASSES
-
-        def predict(self, image_input, top_k=5):
-            """Produces deterministic synthetic top-k predictions for demo fallback mode."""
-            start = time.perf_counter()
-            arr = np.asarray(image_input.convert("RGB").resize((64, 64)), dtype=np.int64)
-            seed = int(arr.sum()) % (2**31)
-            rng = np.random.default_rng(seed)
-
-            top_idx = int(rng.choice([0, 1, 3, 11, 20, 21, 22, 29, 30, 37]))
-            top_cls = self.class_names[top_idx]
-            conf = float(rng.uniform(0.84, 0.96))
-
-            others = [i for i in range(len(self.class_names)) if i != top_idx]
-            rng.shuffle(others)
-            rem_probs = rng.dirichlet(np.ones(top_k - 1)) * (1.0 - conf)
-
-            top_k_preds = [{"class_index": top_idx, "class_name": top_cls, "confidence": conf}]
-            for idx, prob in zip(others[:top_k - 1], rem_probs):
-                top_k_preds.append({
-                    "class_index": idx,
-                    "class_name": self.class_names[idx],
-                    "confidence": float(prob),
-                })
-
-            elapsed_ms = (time.perf_counter() - start) * 1000.0
-            return {
-                "predicted_class": top_cls,
-                "confidence": conf,
-                "is_healthy": "healthy" in top_cls.lower(),
-                "inference_time_ms": round(elapsed_ms, 2),
-                "model_size_mb": 0.0,
-                "top_k": top_k_preds,
-            }
-
-    return MockPredictor(), "Demonstration Mode (No Trained .keras Checkpoint Found)"
+def _discover_samples() -> list[Path]:
+    """Lists the real held-out leaf photos shipped in app/samples/."""
+    return sorted(p for p in (PROJECT_ROOT / "app" / "samples").glob("*") if p.suffix.lower() in (".jpg", ".jpeg", ".png"))
 
 
 def main() -> None:
@@ -289,9 +247,9 @@ def main() -> None:
         options=model_options,
         format_func=lambda p: str(Path(p).relative_to(PROJECT_ROOT)) if Path(p).is_relative_to(PROJECT_ROOT) else p,
     )
-    predictor, mode_status = load_predictor(selected_model)
+    predictor = load_predictor(selected_model)
 
-    st.sidebar.markdown(f"**Engine Status:** `{mode_status}`")
+    st.sidebar.markdown(f"**Engine Status:** `{'Trained Model' if predictor else 'No trained model found'}`")
     st.sidebar.markdown("**Course:** AIE231 Neural Networks")
     st.sidebar.markdown("**Demo Owner:** Mohamed Yasser Mohamed (24100631)")
     st.sidebar.markdown("**Tech Lead:** Omar Hany Adel (24100597)")
@@ -319,10 +277,10 @@ def main() -> None:
     tab_screen, tab_eval = st.tabs(["🌿 Live Leaf Screening", "📊 Model Evaluation & Error Analysis"])
 
     with tab_screen:
-        if mode_status != "Trained Model":
-            st.warning(
-                "Running in **Demonstration Mode** because no trained `.keras` checkpoint was found in `models/`. "
-                "Train a model via `python -m src.train --config configs/model_c_finetune.yaml` to run real neural inference."
+        if predictor is None:
+            st.error(
+                "No trained model found in `models/`, so no prediction can be made. "
+                "Train one with `python -m src.train --config configs/model_c_finetune.yaml`."
             )
 
         col1, col2 = st.columns([1, 1.2])
@@ -332,7 +290,10 @@ def main() -> None:
         with col1:
             st.subheader("1. Select or Upload Leaf Image")
             failure_cases = _discover_failure_cases()
-            source_options = ["Upload Leaf Photo", "Use Sample Leaf Specimen"]
+            samples = _discover_samples()
+            source_options = ["Upload Leaf Photo"]
+            if samples:
+                source_options.append("Use Sample Leaf (Held-Out Test)")
             if failure_cases:
                 source_options.append("Inspect Real Failure Case (Held-Out Test)")
             input_mode = st.radio("Input Source", options=source_options, horizontal=False)
@@ -365,19 +326,17 @@ def main() -> None:
                     f"**True Class:** `{selected_failure_meta['true_class']}`"
                 )
             else:
-                sample_arr = np.zeros((224, 224, 3), dtype=np.uint8)
-                sample_arr[:, :, 1] = 160
-                sample_arr[50:120, 50:120, 0] = 180
-                active_image = Image.fromarray(sample_arr)
-                st.image(active_image, caption="Generated Synthetic Sample Leaf", use_container_width=True)
-                st.caption(
-                    "Tip: Switch to 'Inspect Real Failure Case' after running evaluation on Colab "
-                    "to demonstrate a real held-out test failure case alongside live unseen predictions."
+                sample_path = st.selectbox(
+                    "Choose a real test leaf",
+                    options=samples,
+                    format_func=lambda p: p.stem.rsplit("__", 1)[0],
                 )
+                active_image = Image.open(sample_path)
+                st.image(active_image, caption=f"Ground truth: {sample_path.stem.rsplit('__', 1)[0]}", use_container_width=True)
 
         with col2:
             st.subheader("2. Disease Diagnosis & Screening")
-            if active_image is not None:
+            if active_image is not None and predictor is not None:
                 with st.spinner("Analyzing leaf pathology through neural network..."):
                     results = predictor.predict(active_image, top_k=top_k_sel)
 
