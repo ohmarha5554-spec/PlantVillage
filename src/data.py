@@ -61,15 +61,29 @@ def resolve_label_id_column(dataframe: pd.DataFrame) -> str:
 # =====================================================================
 
 def compute_image_hash(image_path: Union[str, Path], hash_size: int = 8) -> str:
-    """Computes a difference hash (dHash) to detect duplicate and near-duplicate images."""
+    """
+    Orientation-invariant difference hash (dHash) used to keep near-duplicates in one split.
+
+    The image is shrunk to a (hash_size + 1) x (hash_size + 1) grayscale square. For each of
+    its 8 orientations (4 rotations x horizontal flip) a dHash is taken: compare every pixel
+    with its right neighbour on the first hash_size rows. The smallest of the 8 hashes is
+    returned, so resized, re-compressed, rotated (90/180/270) and flipped copies of the same
+    leaf get the same hash. Returns "" when the file cannot be read (corrupted image).
+    """
     try:
         with Image.open(image_path) as img:
-            img = img.convert("L").resize((hash_size + 1, hash_size), Image.Resampling.BILINEAR)
-            pixels = np.array(img, dtype=np.float32)
-            diff = pixels[:, 1:] > pixels[:, :-1]
-            return hashlib.md5(diff.tobytes()).hexdigest()
+            small = img.convert("L").resize((hash_size + 1, hash_size + 1), Image.Resampling.BILINEAR)
+            pixels = np.array(small, dtype=np.float32)
     except Exception:
         return ""
+
+    candidates = []
+    for flipped in (pixels, np.fliplr(pixels)):
+        for k in range(4):
+            view = np.rot90(flipped, k)[:hash_size, :]
+            diff = view[:, 1:] > view[:, :-1]
+            candidates.append(hashlib.md5(diff.tobytes()).hexdigest())
+    return min(candidates)
 
 
 def find_corrupted_images(data_dir: Union[str, Path]) -> Set[str]:
@@ -121,6 +135,17 @@ def find_duplicates(data_dir: Union[str, Path]) -> Tuple[Dict[str, List[str]], S
 # 2. DataFrame Construction, EDA Stats & Leak-Free Splitting
 # =====================================================================
 
+def _list_class_images(data_path: Path) -> Tuple[List[str], List[Tuple[str, Path]]]:
+    """Returns sorted class-folder names and every (class_name, image_file) pair under data_path."""
+    classes = sorted(d.name for d in data_path.iterdir() if d.is_dir())
+    files: List[Tuple[str, Path]] = []
+    for cls_name in classes:
+        for img_file in sorted((data_path / cls_name).glob("*.*")):
+            if img_file.suffix.lower() in VALID_IMAGE_EXTENSIONS:
+                files.append((cls_name, img_file))
+    return classes, files
+
+
 def scan_and_catalog_dataset(
     data_dir: Union[str, Path],
     skip_corrupted: bool = True,
@@ -136,7 +161,7 @@ def scan_and_catalog_dataset(
     if not data_path.exists():
         return pd.DataFrame(columns=["filepath", "label", "class_idx", "hash"])
 
-    classes = sorted([d.name for d in data_path.iterdir() if d.is_dir()])
+    classes, image_files = _list_class_images(data_path)
     class_to_idx = {cls_name: i for i, cls_name in enumerate(classes)}
 
     skip_dups: Set[str] = set()
@@ -144,26 +169,21 @@ def scan_and_catalog_dataset(
         _, skip_dups = find_duplicates(data_path)
 
     records = []
-    for cls_name in classes:
-        cls_dir = data_path / cls_name
-        for img_file in sorted(cls_dir.glob("*.*")):
-            if img_file.suffix.lower() not in VALID_IMAGE_EXTENSIONS:
-                continue
+    for cls_name, img_file in image_files:
+        resolved = str(img_file.resolve())
+        if resolved in skip_dups:
+            continue
 
-            resolved = str(img_file.resolve())
-            if resolved in skip_dups:
-                continue
+        img_hash = compute_image_hash(img_file)
+        if skip_corrupted and not img_hash:
+            continue
 
-            img_hash = compute_image_hash(img_file)
-            if skip_corrupted and not img_hash:
-                continue
-
-            records.append({
-                "filepath": resolved,
-                "label": cls_name,
-                "class_idx": class_to_idx[cls_name],
-                "hash": img_hash,
-            })
+        records.append({
+            "filepath": resolved,
+            "label": cls_name,
+            "class_idx": class_to_idx[cls_name],
+            "hash": img_hash,
+        })
 
     return pd.DataFrame(records)
 
@@ -187,28 +207,23 @@ def build_dataframe(
     corrupted_set = {str(Path(p).resolve()) for p in (corrupted_images or [])}
     duplicate_set = {str(Path(p).resolve()) for p in (duplicate_paths_to_skip or [])}
 
-    class_names = sorted([d.name for d in data_path.iterdir() if d.is_dir()])
+    class_names, image_files = _list_class_images(data_path)
     label_to_id = {name: idx for idx, name in enumerate(class_names)}
 
     records = []
-    for class_name in class_names:
-        class_dir = data_path / class_name
-        for img_file in sorted(class_dir.glob("*.*")):
-            if img_file.suffix.lower() not in VALID_IMAGE_EXTENSIONS:
-                continue
+    for class_name, img_file in image_files:
+        resolved_path = str(img_file.resolve())
+        if resolved_path in corrupted_set or resolved_path in duplicate_set:
+            continue
 
-            resolved_path = str(img_file.resolve())
-            if resolved_path in corrupted_set or resolved_path in duplicate_set:
-                continue
-
-            row: Dict[str, Any] = {
-                "image_path": resolved_path,
-                "label": class_name,
-                "label_id": label_to_id[class_name],
-            }
-            if include_hash:
-                row["hash"] = compute_image_hash(img_file)
-            records.append(row)
+        row: Dict[str, Any] = {
+            "image_path": resolved_path,
+            "label": class_name,
+            "label_id": label_to_id[class_name],
+        }
+        if include_hash:
+            row["hash"] = compute_image_hash(img_file)
+        records.append(row)
 
     dataframe = pd.DataFrame(records)
     return dataframe, class_names, label_to_id
@@ -277,26 +292,33 @@ def split_dataset(
             label_col: "first",
         }).reset_index()
 
-        test_and_val_ratio = val_ratio + test_ratio
-        train_groups, test_val_groups = train_test_split(
-            grouped,
-            test_size=test_and_val_ratio,
-            stratify=grouped[label_col],
-            random_state=random_state,
+        class_counts = grouped[label_col].value_counts()
+        can_group_split = (
+            len(grouped) >= 3
+            and len(class_counts) >= 2
+            and int(class_counts.min()) >= 3
         )
+        if can_group_split:
+            test_and_val_ratio = val_ratio + test_ratio
+            train_groups, test_val_groups = train_test_split(
+                grouped,
+                test_size=test_and_val_ratio,
+                stratify=grouped[label_col],
+                random_state=random_state,
+            )
 
-        relative_test_ratio = test_ratio / test_and_val_ratio
-        val_groups, test_groups = train_test_split(
-            test_val_groups,
-            test_size=relative_test_ratio,
-            stratify=test_val_groups[label_col],
-            random_state=random_state,
-        )
+            relative_test_ratio = test_ratio / test_and_val_ratio
+            val_groups, test_groups = train_test_split(
+                test_val_groups,
+                test_size=relative_test_ratio,
+                stratify=test_val_groups[label_col],
+                random_state=random_state,
+            )
 
-        train_df = df[df["hash"].isin(train_groups["hash"])].copy().reset_index(drop=True)
-        val_df = df[df["hash"].isin(val_groups["hash"])].copy().reset_index(drop=True)
-        test_df = df[df["hash"].isin(test_groups["hash"])].copy().reset_index(drop=True)
-        return train_df, val_df, test_df
+            train_df = df[df["hash"].isin(train_groups["hash"])].copy().reset_index(drop=True)
+            val_df = df[df["hash"].isin(val_groups["hash"])].copy().reset_index(drop=True)
+            test_df = df[df["hash"].isin(test_groups["hash"])].copy().reset_index(drop=True)
+            return train_df, val_df, test_df
 
     test_and_val_ratio = val_ratio + test_ratio
     train_df, temp_df = train_test_split(
@@ -319,34 +341,27 @@ def split_dataset(
     )
 
 
+def subsample_split(split_df: pd.DataFrame, fraction: float, random_state: int = 42) -> pd.DataFrame:
+    """Returns a class-stratified fraction of one split, keeping at least one image per class."""
+    if not 0.0 < fraction <= 1.0:
+        raise ValueError(f"fraction must be in (0, 1], got {fraction}")
+    label_col = resolve_label_id_column(split_df)
+    parts = [
+        group.sample(n=max(1, round(len(group) * fraction)), random_state=random_state)
+        for _, group in split_df.groupby(label_col)
+    ]
+    return pd.concat(parts).sort_index().reset_index(drop=True)
+
+
 def split_dataframe(
     dataframe: pd.DataFrame,
     random_state: int = 42
 ) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """
-    Splits DataFrame into stratified 70% Train, 15% Validation, and 15% Test partitions.
-    Automatically delegates to hash-grouped splitting when 'hash' is present.
+    Notebook-compatible wrapper: stratified 70 / 15 / 15 split through split_dataset,
+    which groups duplicate images by hash when a 'hash' column is present.
     """
-    if "hash" in dataframe.columns:
-        return split_dataset(dataframe, random_state=random_state)
-
-    train_df, temp_df = train_test_split(
-        dataframe,
-        test_size=0.30,
-        random_state=random_state,
-        stratify=dataframe["label"],
-    )
-    val_df, test_df = train_test_split(
-        temp_df,
-        test_size=0.50,
-        random_state=random_state,
-        stratify=temp_df["label"],
-    )
-    return (
-        train_df.reset_index(drop=True),
-        val_df.reset_index(drop=True),
-        test_df.reset_index(drop=True),
-    )
+    return split_dataset(dataframe, random_state=random_state)
 
 
 def verify_no_leakage(
@@ -421,24 +436,31 @@ def get_class_weights(train_df: pd.DataFrame) -> Dict[int, float]:
     return calculate_class_weights(train_df)
 
 
+def _resize_and_scale(image: Image.Image, target_size: Tuple[int, int]) -> np.ndarray:
+    """Converts to RGB, resizes bilinearly to target_size (height, width) and scales to [0, 1]."""
+    height, width = int(target_size[0]), int(target_size[1])
+    rgb = image.convert("RGB") if image.mode != "RGB" else image
+    resized = rgb.resize((width, height), Image.Resampling.BILINEAR)  # PIL takes (width, height)
+    return np.asarray(resized, dtype=np.float32) / 255.0
+
+
 def preprocess_pil_image(
     image_input: Union[str, Path, Image.Image],
     target_size: Tuple[int, int] = (224, 224),
     add_batch_dim: bool = True
 ) -> np.ndarray:
     """
-    Single shared RGB image preprocessing function used by inference and baselines.
-    Resizes with bilinear interpolation and scales pixel values to [0.0, 1.0].
+    The single image preprocessing function of the project.
+
+    Used by training (DataFrameImageSequence), the tf.data pipeline (create_dataset),
+    the baselines, evaluation and inference (src.predict), so a raw image always becomes
+    the same tensor: RGB, bilinear resize to target_size = (height, width), pixels / 255.
     """
     if isinstance(image_input, (str, Path)):
         with Image.open(image_input) as img:
-            rgb = img.convert("RGB")
-            resized = rgb.resize(target_size, Image.Resampling.BILINEAR)
-            img_arr = np.asarray(resized, dtype=np.float32) / 255.0
+            img_arr = _resize_and_scale(img, target_size)
     elif isinstance(image_input, Image.Image):
-        rgb = image_input.convert("RGB") if image_input.mode != "RGB" else image_input
-        resized = rgb.resize(target_size, Image.Resampling.BILINEAR)
-        img_arr = np.asarray(resized, dtype=np.float32) / 255.0
+        img_arr = _resize_and_scale(image_input, target_size)
     else:
         raise TypeError(f"Expected file path or PIL.Image.Image, got {type(image_input).__name__}")
 
@@ -579,8 +601,7 @@ class DataFrameImageSequence(_SequenceBase):  # type: ignore[misc]
                 rgb = img.convert("RGB")
                 if self.augment:
                     rgb = _augment_pil_image(rgb, self._rng, self.brightness_range)
-                resized = rgb.resize((w, h), Image.Resampling.BILINEAR)
-                x_batch[out_pos] = np.asarray(resized, dtype=np.float32) / 255.0
+                x_batch[out_pos] = preprocess_pil_image(rgb, target_size=self.target_size, add_batch_dim=False)
             y_batch[out_pos, int(self.classes[sample_idx])] = 1.0
 
         return x_batch, y_batch
@@ -679,13 +700,18 @@ def preprocess_image(
     num_classes: Optional[int] = None,
     img_size: int = 224
 ) -> Tuple["tf.Tensor", "tf.Tensor"]:
-    """Reads, decodes, resizes, and scales an image tensor to [0.0, 1.0]."""
+    """
+    tf.data mapping function: loads one image with the shared preprocess_pil_image,
+    so tf.data batches hold exactly the same pixels as training and inference.
+    """
     tf = _require_tensorflow()
-    image = tf.io.read_file(image_path)
-    image = tf.io.decode_image(image, channels=3, expand_animations=False)
-    image.set_shape([None, None, 3])
-    image = tf.image.resize(image, [img_size, img_size])
-    image = image / 255.0
+
+    def _load(path_bytes: bytes) -> np.ndarray:
+        path = path_bytes.decode("utf-8") if isinstance(path_bytes, bytes) else str(path_bytes)
+        return preprocess_pil_image(path, target_size=(img_size, img_size), add_batch_dim=False)
+
+    image = tf.numpy_function(_load, [image_path], tf.float32)
+    image.set_shape([img_size, img_size, 3])
 
     if num_classes is not None:
         label = tf.one_hot(label, depth=num_classes)
@@ -724,13 +750,19 @@ def create_dataset(
     return dataset
 
 
-def create_augmentation() -> "tf.keras.Sequential":
-    """Creates a tf.keras sequential data augmentation model for training."""
+def create_augmentation(rotation_degrees: float = 20.0, zoom: float = 0.15) -> "tf.keras.Sequential":
+    """
+    Keras augmentation layers for the tf.data notebooks, with the same ranges as the
+    training Sequence (_augment_pil_image / configs/default_config.yaml): horizontal and
+    vertical flips, rotation of +/- rotation_degrees, zoom-in of up to `zoom`.
+    The layers are active only when training=True, so validation, test and inference
+    images are never augmented.
+    """
     tf = _require_tensorflow()
     return tf.keras.Sequential([
         tf.keras.layers.RandomFlip("horizontal_and_vertical"),
-        tf.keras.layers.RandomRotation(0.08),
-        tf.keras.layers.RandomZoom(0.10),
+        tf.keras.layers.RandomRotation(rotation_degrees / 360.0),  # factor is a fraction of 2*pi
+        tf.keras.layers.RandomZoom(height_factor=(-zoom, 0.0)),    # negative = zoom in
     ], name="data_augmentation")
 
 
@@ -780,7 +812,7 @@ def save_preprocessing_config(
         "num_classes": int(num_classes),
         "class_names_path": str(class_names_path).replace("\\", "/"),
         "split_ratios": split_ratios or {"train": 0.70, "val": 0.15, "test": 0.15},
-        "deduplication": "dHash_grouped_split",
+        "deduplication": "orientation_invariant_dHash_grouped_split",
         "random_seed": int(seed),
     }
     with open(dest, "w", encoding="utf-8") as f:

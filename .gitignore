@@ -38,7 +38,8 @@ plantvillage_colab_outputs.zip
 *.tar
 
 # Model weights and heavy artifacts
-models/*.keras
+models/**/*.keras
+models/studies/
 models/*.h5
 models/*.savedmodel/
 models/*.tflite

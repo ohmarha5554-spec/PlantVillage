@@ -17,7 +17,9 @@ data:
     test: 0.15
   deduplication:
     enable: true
-    hash_threshold: 4  # Hamming distance for perceptual hash
+    # Exact copies (same file bytes) are dropped; near-duplicates (resized, re-compressed,
+    # rotated or flipped copies) share an orientation-invariant dHash and stay in one split.
+  train_fraction: 1.0  # tuning studies use 0.25 of the training split
   use_class_weights: true
   augmentation:
     enable: true
@@ -29,7 +31,7 @@ data:
 
 # Model configuration
 model:
-  architecture: "custom_cnn"  # options: baseline_mlp, custom_cnn, resnet50, vgg16 (Majority & Logistic baselines in src/baselines.py)
+  architecture: "custom_cnn"  # options: baseline_mlp, custom_cnn, resnet50, vgg16 (Majority & Logistic baselines in src/utils/baselines.py)
   pretrained: false
   weights: "imagenet"
   freeze_base: true
@@ -61,6 +63,8 @@ training:
 output:
   checkpoints_dir: "models/checkpoints"
   final_model_path: "models/plant_disease_model.keras"
+  # Download URL of the released final model (GitHub release asset), used by `python -m src.utils.reproduce`.
+  final_model_url: ""
   class_names_path: "models/class_names.json"
   experiments_log_path: "experiments/experiment_log.csv"
   curves_dir: "experiments/curves"

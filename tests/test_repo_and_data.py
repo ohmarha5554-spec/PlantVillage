@@ -30,6 +30,13 @@ HAS_PANDAS = importlib.util.find_spec("pandas") is not None
 HAS_SKLEARN = importlib.util.find_spec("sklearn") is not None
 
 
+def all_notebooks():
+    """Returns the presentation notebooks and the per-member experiment notebooks."""
+    return sorted((REPO_ROOT / "notebooks").glob("*.ipynb")) + sorted(
+        (REPO_ROOT / "experiments" / "notebooks").glob("*.ipynb")
+    )
+
+
 class TestRepositoryIntegrity(unittest.TestCase):
     """Validates repository files, configs, notebooks, and Python syntax."""
 
@@ -41,17 +48,16 @@ class TestRepositoryIntegrity(unittest.TestCase):
             "pytest.ini",
             ".streamlit/config.toml",
             "src/__init__.py",
-            "src/config.py",
+            "src/utils/config.py",
             "src/data.py",
-            "src/baselines.py",
+            "src/utils/baselines.py",
             "src/models.py",
             "src/train.py",
-            "src/experiments.py",
-            "src/run_experiments.py",
+            "src/utils/experiments.py",
             "configs/ablation_units_256.yaml",
             "configs/ablation_units_1024.yaml",
             "src/evaluate.py",
-            "src/optimize.py",
+            "src/utils/optimize.py",
             "src/predict.py",
             "data/download_data.py",
             "app/app.py",
@@ -78,10 +84,10 @@ class TestRepositoryIntegrity(unittest.TestCase):
             "models/preprocessing_config.json",
             "notebooks/01_eda.ipynb",
             "notebooks/02_results.ipynb",
-            "notebooks/03_model_architect_experiments.ipynb",
-            "notebooks/04_hyperparameter_tuning.ipynb",
-            "notebooks/05_baselines_and_model_a.ipynb",
-            "notebooks/06_colab_full_pipeline.ipynb",
+            "experiments/notebooks/03_model_architect_experiments.ipynb",
+            "experiments/notebooks/04_hyperparameter_tuning.ipynb",
+            "experiments/notebooks/05_baselines_and_model_a.ipynb",
+            "experiments/notebooks/06_colab_full_pipeline.ipynb",
             "report/README.md",
             "report/param_count.md",
             "report/AIE231_PlantVillage_Report.pdf",
@@ -89,6 +95,47 @@ class TestRepositoryIntegrity(unittest.TestCase):
         ]
         for rel in required:
             self.assertTrue((REPO_ROOT / rel).exists(), f"Missing required file: {rel}")
+
+    def test_layout_matches_course_specification(self):
+        """AIE231 spec 6.1: five core files in src/, and only the EDA and results notebooks."""
+        core = {p.name for p in (REPO_ROOT / "src").glob("*.py")} - {"__init__.py"}
+        self.assertEqual(core, {"data.py", "models.py", "train.py", "evaluate.py", "predict.py"})
+        notebooks = {p.name for p in (REPO_ROOT / "notebooks").glob("*.ipynb")}
+        self.assertEqual(notebooks, {"01_eda.ipynb", "02_results.ipynb"})
+        for folder in ("configs", "data", "experiments", "models", "app", "report"):
+            self.assertTrue((REPO_ROOT / folder).is_dir(), f"Missing folder: {folder}")
+
+    def test_tuning_configs_match_the_logged_runs(self):
+        """Each LR / batch-size / optimizer run in the log has one config with the same settings."""
+        from src.utils.config import load_experiment_config
+        from src.utils.experiments import CONFIG_STUDIES
+
+        with open(REPO_ROOT / "experiments" / "experiment_log.csv", encoding="utf-8") as handle:
+            logged = {row["run_id"]: row for row in csv.DictReader(handle)}
+        for study in ("lr", "bs", "optimizer"):
+            for run in CONFIG_STUDIES[study].runs:
+                cfg = load_experiment_config(REPO_ROOT / "configs" / f"{run.config}.yaml")
+                row = logged[run.run_id]
+                self.assertEqual(float(cfg["training"]["learning_rate"]), float(row["learning_rate"]), run)
+                self.assertEqual(cfg["training"]["batch_size"], int(row["batch_size"]), run)
+                self.assertEqual(cfg["training"]["optimizer"], row["optimizer"].lower(), run)
+                self.assertEqual(cfg["training"]["epochs"], int(row["epochs"]), run)
+                self.assertEqual(cfg["model"]["dense_units"], int(row["dense_units"]), run)
+                self.assertEqual(cfg["model"]["dropout_rate"], float(row["dropout_rate"]), run)
+                self.assertEqual(str(cfg["data"]["augmentation"]["enable"]), row["augmentation"], run)
+                self.assertEqual(str(cfg["data"]["use_class_weights"]), row["class_weights"], run)
+
+    def test_only_model_c_writes_the_final_model(self):
+        """Tuning and ablation runs must not overwrite models/plant_disease_model.keras."""
+        from src.utils.config import load_experiment_config
+
+        final = "models/plant_disease_model.keras"
+        writers = {
+            path.stem
+            for path in (REPO_ROOT / "configs").glob("*.yaml")
+            if load_experiment_config(path)["output"]["final_model_path"] == final
+        }
+        self.assertEqual(writers, {"default_config", "model_c_finetune"})
 
     def test_requirements_pinned_exact_versions(self):
         for req_name in ("requirements.txt", "requirements-demo.txt"):
@@ -109,7 +156,7 @@ class TestRepositoryIntegrity(unittest.TestCase):
         self.assertAlmostEqual(sum(cfg["split_ratios"].values()), 1.0, places=5)
 
     def test_notebooks_import_from_src(self):
-        for nb_path in sorted((REPO_ROOT / "notebooks").glob("*.ipynb")):
+        for nb_path in all_notebooks():
             nb = json.loads(nb_path.read_text(encoding="utf-8"))
             all_code = "\n".join(
                 "".join(c.get("source", []))
@@ -123,7 +170,7 @@ class TestRepositoryIntegrity(unittest.TestCase):
             )
 
     def test_public_symbols_have_docstrings(self):
-        targets = sorted((REPO_ROOT / "src").glob("*.py")) + [
+        targets = sorted((REPO_ROOT / "src").rglob("*.py")) + [
             REPO_ROOT / "data" / "download_data.py",
             REPO_ROOT / "app" / "app.py",
         ]
@@ -161,7 +208,7 @@ class TestRepositoryIntegrity(unittest.TestCase):
             self.assertFalse((REPO_ROOT / rel).exists(), f"Duplicate/misplaced artifact still exists: {rel}")
 
     def test_python_files_compile(self):
-        py_files = list((REPO_ROOT / "src").glob("*.py")) + [
+        py_files = list((REPO_ROOT / "src").rglob("*.py")) + [
             REPO_ROOT / "data" / "download_data.py",
             REPO_ROOT / "app" / "app.py",
         ]
@@ -205,7 +252,7 @@ class TestRepositoryIntegrity(unittest.TestCase):
         self.assertEqual(len(classes), 38)
         self.assertEqual(classes, PLANT_VILLAGE_CLASSES)
 
-        for nb_path in (REPO_ROOT / "notebooks").glob("*.ipynb"):
+        for nb_path in all_notebooks():
             with open(nb_path, "r", encoding="utf-8") as f:
                 nb = json.load(f)
             self.assertIn("cells", nb, f"Invalid notebook: {nb_path}")
@@ -338,6 +385,31 @@ class TestSmokeDataAcquisition(unittest.TestCase):
 class TestDataPipelineAndLeakage(unittest.TestCase):
     """Tests src.data scanning, hash-grouped splitting, leakage checks, and preprocessing."""
 
+    def test_near_duplicate_hash_is_orientation_invariant(self):
+        """Rotated, flipped, resized and re-compressed copies share one hash; other images do not."""
+        from src.data import compute_image_hash
+
+        rng = np.random.default_rng(0)
+        base = np.kron(rng.integers(0, 256, (16, 16, 3)), np.ones((16, 16, 1))).astype("uint8")
+        other = np.kron(rng.integers(0, 256, (16, 16, 3)), np.ones((16, 16, 1))).astype("uint8")
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            leaf = Image.fromarray(base)
+            copies = {"original.png": leaf, "resized.png": leaf.resize((200, 200)),
+                      "other.png": Image.fromarray(other)}
+            for k in range(4):
+                copies[f"rot{k}.png"] = Image.fromarray(np.rot90(base, k).copy())
+                copies[f"flip_rot{k}.png"] = Image.fromarray(np.rot90(np.fliplr(base), k).copy())
+            for name, img in copies.items():
+                img.save(tmp_path / name)
+            leaf.save(tmp_path / "recompressed.jpg", quality=90)
+
+            hashes = {p.name: compute_image_hash(p) for p in tmp_path.iterdir()}
+            same = {h for n, h in hashes.items() if n != "other.png"}
+            self.assertEqual(len(same), 1, hashes)
+            self.assertNotEqual(hashes["other.png"], hashes["original.png"])
+            self.assertEqual(compute_image_hash(tmp_path / "missing.png"), "")
+
     def test_hash_grouped_split_and_no_leakage(self):
         from src.data import (
             calculate_class_weights,
@@ -377,6 +449,18 @@ class TestDataPipelineAndLeakage(unittest.TestCase):
             self.assertGreaterEqual(float(sample_tensor.min()), 0.0)
             self.assertLessEqual(float(sample_tensor.max()), 1.0)
 
+    def test_subsample_split_is_stratified_and_repeatable(self):
+        import pandas as pd
+        from src.data import subsample_split
+
+        frame = pd.DataFrame({"filepath": [f"{i}.png" for i in range(46)], "class_idx": [0] * 40 + [1] * 6})
+        frame["label"] = frame["class_idx"].map({0: "a", 1: "b"})
+        part = subsample_split(frame, 0.25, random_state=1)
+        self.assertEqual(part["class_idx"].value_counts().to_dict(), {0: 10, 1: 2})
+        self.assertTrue(part.equals(subsample_split(frame, 0.25, random_state=1)))
+        with self.assertRaises(ValueError):
+            subsample_split(frame, 0.0)
+
     def test_dataframe_sequence_and_config_merge(self):
         from src.data import create_dataframe_sequences, scan_and_catalog_dataset, split_dataset
         from src.train import load_experiment_config
@@ -410,8 +494,8 @@ class TestDataPipelineAndLeakage(unittest.TestCase):
             self.assertEqual(len(test_seq.classes), len(test_df))
 
     def test_experiments_cli_and_dev_study_dispatch(self):
-        from src.config import TEAM_MEMBERS, resolve_default_author
-        from src.experiments import ALL_STUDIES, _build_arg_parser, run_baselines_study
+        from src.utils.config import TEAM_MEMBERS, resolve_default_author
+        from src.utils.experiments import ALL_STUDIES, _build_arg_parser, run_baselines_study
 
         self.assertEqual(len(TEAM_MEMBERS), 6)
         self.assertEqual(resolve_default_author("lr"), "Shahd Emad Eldeen Mossad")

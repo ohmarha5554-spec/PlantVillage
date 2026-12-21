@@ -1,9 +1,9 @@
 """
-src/config.py
+src/utils/config.py
 Owner: Omar Hany Adel (24100597) — Role 1: Tech Lead
 Work Package: Centralized project paths, YAML configuration loading/merging,
-team ownership metadata, and development-study defaults shared by src.train,
-src.experiments, and src.run_experiments.
+team ownership metadata, and development-study defaults shared by src.train
+and src.utils.experiments.
 """
 
 from __future__ import annotations
@@ -14,10 +14,21 @@ from typing import Any, Dict, List, Optional
 
 import yaml
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CONFIG_PATH = PROJECT_ROOT / "configs" / "default_config.yaml"
 EXPERIMENT_LOG_PATH = PROJECT_ROOT / "experiments" / "experiment_log.csv"
 CURVES_DIR = PROJECT_ROOT / "experiments" / "curves"
+
+
+def project_path(path: "str | Path") -> Path:
+    """
+    Resolves a path from a config file or CLI flag against the repository root, so the
+    entry points write to the same folders whatever directory they are started from.
+    Absolute paths are returned unchanged.
+    """
+    candidate = Path(path).expanduser()
+    return candidate if candidate.is_absolute() else PROJECT_ROOT / candidate
+
 
 TEAM_MEMBERS: List[Dict[str, Any]] = [
     {

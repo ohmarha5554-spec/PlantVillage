@@ -1,5 +1,5 @@
 """
-src/optimize.py
+src/utils/optimize.py
 Owners: Mohamed Yasser Mohamed (24100631 — Deployment & Inference Optimization)
         & Omar Hany Adel (24100597 — Tech Lead, Bonus Model-Size & Speed Track)
 Work Package: Post-training TFLite export (FP32, Float16, Dynamic-Range INT8) and
@@ -10,8 +10,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
 import time
+import tempfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -20,34 +22,65 @@ import numpy as np
 import pandas as pd
 from sklearn.metrics import accuracy_score, f1_score, recall_score
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-if str(PROJECT_ROOT) not in sys.path:
-    sys.path.insert(0, str(PROJECT_ROOT))
-
 from src.data import preprocess_pil_image, resolve_path_column
+from src.utils.config import PROJECT_ROOT
 import src.models  # noqa: F401 - ensures custom ImageNetPreprocessLayer registration
+
+
+# Runs in a child process: some Windows TensorFlow builds abort inside the native TFLite
+# converter, and a crash there must not take the caller down with it.
+_CONVERT_SCRIPT = """
+import json
+import sys
+import numpy as np
+import tensorflow as tf
+import src.models  # registers ImageNetPreprocessLayer for load_model
+
+model_path, out_path, options_json = sys.argv[1:]
+options = json.loads(options_json)
+model = tf.keras.models.load_model(model_path, compile=False)
+model.export(model_path + "_saved")
+converter = tf.lite.TFLiteConverter.from_saved_model(model_path + "_saved")
+if options["optimize"]:
+    converter.optimizations = [tf.lite.Optimize.DEFAULT]
+if options["float16"]:
+    converter.target_spec.supported_types = [tf.float16]
+if options["calibration_path"]:
+    samples = np.load(options["calibration_path"])
+    converter.representative_dataset = lambda: ([sample[None]] for sample in samples)
+with open(out_path, "wb") as handle:
+    handle.write(converter.convert())
+"""
 
 
 def _convert_single_tflite(
     model: Any,
     out_path: Path,
-    optimizations: Optional[List[Any]] = None,
-    supported_types: Optional[List[Any]] = None,
-    representative_dataset: Any = None,
+    optimize: bool = False,
+    float16: bool = False,
+    calibration_samples: Optional[np.ndarray] = None,
 ) -> Path:
-    """Converts an in-memory Keras model into a serialized TFLite FlatBuffer."""
-    import tensorflow as tf
-
-    converter = tf.lite.TFLiteConverter.from_keras_model(model)
-    if optimizations:
-        converter.optimizations = optimizations
-    if supported_types:
-        converter.target_spec.supported_types = supported_types
-    if representative_dataset is not None:
-        converter.representative_dataset = representative_dataset
-    tflite_bytes = converter.convert()
+    """Converts a Keras model to a TFLite file; calibration_samples enables calibrated INT8."""
+    out_path = Path(out_path).resolve()
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_bytes(tflite_bytes)
+    with tempfile.TemporaryDirectory(prefix="plantvillage_tflite_") as tmp:
+        temp_model = Path(tmp) / "model.keras"
+        model.save(str(temp_model), include_optimizer=False)
+        calibration_path = ""
+        if calibration_samples is not None:
+            calibration_path = str(Path(tmp) / "calibration.npy")
+            np.save(calibration_path, calibration_samples)
+        options = {"optimize": optimize, "float16": float16, "calibration_path": calibration_path}
+        completed = subprocess.run(
+            [sys.executable, "-c", _CONVERT_SCRIPT, str(temp_model), str(out_path), json.dumps(options)],
+            cwd=str(PROJECT_ROOT),
+            capture_output=True,
+            text=True,
+            timeout=600,
+        )
+        if completed.returncode != 0 or not out_path.is_file():
+            detail = (completed.stderr or completed.stdout or "").strip()
+            raise RuntimeError(f"TFLite conversion exited with code {completed.returncode}. {detail[-1000:]}")
     return out_path
 
 
@@ -75,13 +108,13 @@ def export_tflite_variants(
         "TFLite Float16": _convert_single_tflite(
             model,
             out_root / f"{stem}_fp16.tflite",
-            optimizations=[tf.lite.Optimize.DEFAULT],
-            supported_types=[tf.float16],
+            optimize=True,
+            float16=True,
         ),
         "TFLite Dynamic INT8": _convert_single_tflite(
             model,
             out_root / f"{stem}_dynamic_int8.tflite",
-            optimizations=[tf.lite.Optimize.DEFAULT],
+            optimize=True,
         ),
     }
 
@@ -93,16 +126,17 @@ def export_tflite_variants(
             target_size = (int(model.input_shape[1]), int(model.input_shape[2]))
         rep_paths = list(rep_df[path_col].head(max(1, int(representative_samples))))
 
-        def _rep_gen():
-            for p in rep_paths:
-                yield [preprocess_pil_image(p, target_size=target_size, add_batch_dim=True).astype(np.float32)]
+        calibration_samples = np.concatenate([
+            preprocess_pil_image(path, target_size=target_size, add_batch_dim=True).astype(np.float32)
+            for path in rep_paths
+        ])
 
         try:
             variants["TFLite Calibrated INT8"] = _convert_single_tflite(
                 model,
                 out_root / f"{stem}_calibrated_int8.tflite",
-                optimizations=[tf.lite.Optimize.DEFAULT],
-                representative_dataset=_rep_gen,
+                optimize=True,
+                calibration_samples=calibration_samples,
             )
         except Exception as exc:
             print(f"Skipping Calibrated INT8 export ({exc}); continuing with FP32/Float16/Dynamic INT8.")

@@ -62,7 +62,7 @@ class TestBaselinesAndErrorCategories(unittest.TestCase):
     def test_baselines_and_per_model_evaluation_end_to_end(self):
         import json
         from PIL import Image
-        from src.baselines import run_baselines
+        from src.utils.baselines import run_baselines
         from src.data import save_processed_splits, scan_and_catalog_dataset, split_dataset
         from src.evaluate import evaluate_test_set
         from src.train import _build_arg_parser
@@ -108,7 +108,6 @@ class TestBaselinesAndErrorCategories(unittest.TestCase):
             self.assertTrue(baseline_csv.is_file())
             self.assertTrue(baseline_plot.is_file())
 
-            eval_test_df = test_df.copy()
             # Ensure >= 12 samples for grid test and verify all per-model artifacts
             res = evaluate_test_set(
                 model_path=None,
@@ -135,7 +134,7 @@ class TestBonusOptimizationAndGeneralization(unittest.TestCase):
     """Tests TFLite benchmark tabulation/plotting and PlantDoc external dataset mapping."""
 
     def test_optimization_table_and_chart_generation(self):
-        from src.optimize import build_optimization_table, plot_optimization_comparison
+        from src.utils.optimize import build_optimization_table, plot_optimization_comparison
 
         records = [
             {
@@ -316,7 +315,7 @@ class TestKerasModelsAndGradientTape(unittest.TestCase):
         from PIL import Image
         from src.data import save_processed_splits, scan_and_catalog_dataset, split_dataset
         from src.models import build_custom_cnn
-        from src.optimize import run_optimization_benchmark
+        from src.utils.optimize import run_optimization_benchmark
         from src.predict import PlantDiseasePredictor
 
         classes = ["Apple___Apple_scab", "Apple___healthy", "Tomato___healthy"]
@@ -396,6 +395,41 @@ class TestKerasModelsAndGradientTape(unittest.TestCase):
             self.assertEqual(payload["external_samples"], 8)
             self.assertTrue((ext_out / "domain_shift_summary.csv").is_file())
             self.assertTrue((ext_out / "confusion_matrix.png").is_file())
+
+
+
+@unittest.skipUnless(HAS_TF, "TensorFlow required")
+class TestTuningModelAndTFLite(unittest.TestCase):
+    """Checks the tuning CNN size and that TFLite export keeps the model's predictions."""
+
+    def test_tuning_config_builds_the_logged_model(self):
+        from src.train import build_model_from_config
+        from src.utils.config import PROJECT_ROOT, load_experiment_config
+
+        cfg = load_experiment_config(PROJECT_ROOT / "configs" / "tuning_lr_0.001.yaml")
+        model = build_model_from_config(cfg, tuple(cfg["data"]["image_size"]), 38)
+        self.assertEqual(model.count_params(), 114662)
+
+    def test_tflite_fp32_matches_keras_with_batchnorm(self):
+        import tensorflow as tf
+        from src.models import build_custom_cnn
+        from src.utils.optimize import _convert_single_tflite
+
+        rng = np.random.default_rng(0)
+        images = rng.random((8, 32, 32, 3), dtype=np.float32)
+        targets = np.eye(4, dtype=np.float32)[rng.integers(0, 4, 8)]
+        model = build_custom_cnn((32, 32, 3), 4, dense_units=8, filters=(4, 8))
+        model.compile("adam", "categorical_crossentropy")
+        model.fit(images, targets, epochs=3, verbose=0)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = _convert_single_tflite(model, Path(tmp) / "model.tflite")
+            interpreter = tf.lite.Interpreter(model_content=path.read_bytes())
+        interpreter.allocate_tensors()
+        interpreter.set_tensor(interpreter.get_input_details()[0]["index"], images[:1])
+        interpreter.invoke()
+        lite = interpreter.get_tensor(interpreter.get_output_details()[0]["index"])
+        np.testing.assert_allclose(lite, model.predict(images[:1], verbose=0), atol=1e-5)
 
 
 if __name__ == "__main__":

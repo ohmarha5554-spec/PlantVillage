@@ -1,0 +1,35 @@
+# Optimizer study: sgd_momentum (batch 32, lr 0.001)
+# Owner: Shahd Emad Eldeen Mossad (24100568) — Role 5: Experimentation Engineer
+# Logged run: OPT_2 in experiments/experiment_log.csv (small CNN, 25% of the training split).
+experiment_name: "tuning_optimizer_sgd_momentum"
+random_seed: 42
+
+data:
+  image_size: [128, 128]
+  num_channels: 3
+  num_classes: 38
+  train_fraction: 0.25
+  use_class_weights: false
+  augmentation:
+    enable: true
+
+model:
+  architecture: "custom_cnn"
+  filters: [32, 64, 128]
+  kernel_size: 3
+  use_batch_norm: false
+  dropout_rate: 0.4
+  dense_units: 128
+
+training:
+  batch_size: 32
+  epochs: 5
+  optimizer: "sgd_momentum"
+  learning_rate: 0.001
+  loss: "categorical_crossentropy"
+  early_stopping:
+    patience: 2
+
+output:
+  final_model_path: "models/studies/tuning_optimizer_sgd_momentum.keras"
+  class_names_path: "models/studies/class_names.json"
