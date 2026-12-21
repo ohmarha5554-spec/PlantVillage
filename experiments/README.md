@@ -5,9 +5,9 @@
 This directory stores experimental tracking artifacts for all baseline, tuning, ablation, and final neural network runs.
 
 ## Contents
-- `experiment_log.csv`: Unified experiment log recording `run_id`, `date`, `author`, `model`, hyperparameters, `random_seed`, `training_time_sec`, `parameters`, and training/validation metrics. Automatically appended by `src/train.py`, `src/experiments.py`, and `src/run_experiments.py`.
-- `baseline_comparison.csv` & `baseline_test_comparison.csv`: Validation and held-out test metrics comparing Majority and Logistic Regression baselines (`src/baselines.py` / `notebooks/05_baselines_and_model_a.ipynb`).
-- `tuning_shahd_log.csv` & `tuning_shahd_results.xlsx`: Raw exported tuning tables from `notebooks/04_hyperparameter_tuning.ipynb`.
+- `experiment_log.csv`: Unified experiment log recording `run_id`, `date`, `author`, `model`, hyperparameters, `random_seed`, `training_time_sec`, `parameters`, and training/validation metrics. Automatically appended by `src/train.py` and `src/utils/experiments.py`.
+- `baseline_comparison.csv` & `baseline_test_comparison.csv`: Validation and held-out test metrics comparing Majority and Logistic Regression baselines (`src/utils/baselines.py` / `experiments/notebooks/05_baselines_and_model_a.ipynb`).
+- `tuning_shahd_log.csv` & `tuning_shahd_results.xlsx`: Raw exported tuning tables from `experiments/notebooks/04_hyperparameter_tuning.ipynb`.
 - `mendeley_class_mapping.json`: Class index mapping from the Mendeley PlantVillage export used in `04_hyperparameter_tuning.ipynb`.
 - `curves/`: Training and validation loss/accuracy learning curve plots (including `learning_rate_*.png`, `batch_size_*.png`, `optimizer_*.png`, and `baseline*.png`).
 - `vgg16_study/`: Colab T4 VGG16 transfer ablation CSVs (`ablation_studies.csv`), 13 subset sweeps + 3-seed stability metrics (`final_three_seeds.csv`, `final_metrics_summary.csv`), and learning curve plots under `curves/`.

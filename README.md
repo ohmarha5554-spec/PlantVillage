@@ -35,7 +35,7 @@ PlantVillage/
 ├── requirements-demo.txt                    # [Mohamed Yasser Mohamed | 24100631] Lightweight Streamlit Cloud deploy requirements
 ├── pytest.ini                               # [Omar Hany Adel | 24100597] Pytest root configuration (testpaths = tests)
 ├── .streamlit/config.toml                   # [Mohamed Yasser Mohamed | 24100631] Streamlit Community Cloud config & theme
-├── .github/workflows/ci.yml                 # [Omar Hany Adel | 24100597] CI running 28 unittest + pytest checks on Ubuntu
+├── .github/workflows/ci.yml                 # [Omar Hany Adel | 24100597] CI running the unittest + pytest checks on Ubuntu
 ├── configs/                                 # One YAML file per experiment / ablation configuration
 │   ├── default_config.yaml                  # [Omar Hany Adel | 24100597] Base configuration & multi-seed settings (42, 123, 999)
 │   ├── model_a_custom_cnn.yaml              # [Khaled Mohamed Ahmed | 24100541] Model A (Custom CNN) config
@@ -44,30 +44,37 @@ PlantVillage/
 │   ├── model_c_finetune.yaml                # [Nouran Reda Moustafa & Omar Hany Adel] Model C (Fine-tuned ResNet-50)
 │   ├── ablation_no_augmentation.yaml        # [Adham Mohamed Waheed | 24100500] Augmentation ablation config
 │   ├── ablation_no_class_weights.yaml       # [Adham Mohamed Waheed | 24100500] Class-imbalance ablation config
+│   ├── ablation_units_{256,1024}.yaml       # [Nouran Reda Moustafa | 24100658] Dense-width ablation configs
+│   ├── tuning_lr_{0.001,0.0003,0.0001}.yaml # [Shahd Emad Eldeen Mossad | 24100568] Learning-rate study, one file per run
+│   ├── tuning_batch_{32,64,128}.yaml        # [Shahd Emad Eldeen Mossad | 24100568] Batch-size study, one file per run
+│   ├── tuning_optimizer_{sgd,sgd_momentum,adam}.yaml # [Shahd Emad Eldeen Mossad | 24100568] Optimizer study
 │   └── ablation_no_dropout.yaml             # [Nouran Reda Moustafa | 24100658] Dropout regularization ablation config
 ├── data/                                    # [Adham Mohamed Waheed | 24100500] Acquisition script & guide (no large raw data in git)
 │   ├── README.md                            # [Adham Mohamed Waheed | 24100500] Dataset guide & CC0 license details
 │   └── download_data.py                     # [Adham Mohamed Waheed | 24100500] Kaggle/TFDS download, smoke-test & verification
-├── notebooks/                               # Modular EDA & results notebooks importing directly from src/
+├── notebooks/                               # EDA and results only; both import from src/
 │   ├── 01_eda.ipynb                         # [Khaled Mohamed Ahmed (24100541) & Adham Mohamed Waheed (24100500)] EDA & leakage checks
-│   ├── 02_results.ipynb                     # [Omar Hany Adel (24100597) & All Team] Consolidated results, ablations & error analysis
-│   ├── 03_model_architect_experiments.ipynb # [Nouran Reda Moustafa | 24100658] Model B/C dropout, freeze/unfreeze & width ablations
-│   ├── 04_hyperparameter_tuning.ipynb       # [Shahd Emad Eldeen Mossad | 24100568] LR, batch size & optimizer tuning (Colab T4)
-│   ├── 05_baselines_and_model_a.ipynb       # [Khaled Mohamed Ahmed | 24100541] Both baselines & Model A comparison notebook
-│   └── 06_colab_full_pipeline.ipynb         # [Omar Hany Adel & All Team] One-click Colab T4 full training, ablations & test eval
+│   └── 02_results.ipynb                     # [Omar Hany Adel (24100597) & All Team] Consolidated results, ablations & error analysis
 ├── src/                                     # Modular Python source code
-│   ├── __init__.py                          # [Omar Hany Adel | 24100597] Package metadata
-│   ├── config.py                            # [Omar Hany Adel | 24100597] Shared YAML config loader, paths & team study map
-│   ├── data.py                              # [Adham Mohamed Waheed | 24100500] Loading, dedup, splitting, leakage checks, augmentation
-│   ├── baselines.py                         # [Khaled Mohamed Ahmed | 24100541] Majority-class & Logistic Regression baselines
-│   ├── models.py                            # [Nouran Reda Moustafa | 24100658] Baselines, Models A/B/C, hand param counts, GradientTape
-│   ├── train.py                             # [Omar Hany Adel | 24100597] Training entry point, callbacks, logging, 3-seed & --reproduce
-│   ├── experiments.py                       # [Shahd Emad Eldeen Mossad | 24100568] Per-author development study CLI (--author / --study)
-│   ├── run_experiments.py                   # [Shahd Emad Eldeen Mossad | 24100568] Backward-compatible --suite runner delegating to src.experiments
-│   ├── evaluate.py                          # [Mohamed Yasser Mohamed | 24100631] Per-model CM, OvR ROC-AUC, >=20 errors & PlantDoc eval
-│   ├── optimize.py                          # [Mohamed Yasser & Omar Hany] Bonus TFLite FP32/FP16/INT8 size & latency benchmark
-│   └── predict.py                           # [Mohamed Yasser Mohamed | 24100631] Unified .keras / .tflite inference CLI & API
+│   ├── data.py                              # [Adham Mohamed Waheed | 24100500] Loading, cleaning, splitting, leakage checks, preprocessing
+│   ├── models.py                            # [Nouran Reda Moustafa | 24100658] Baselines, Models A/B/C, param counts, GradientTape
+│   ├── train.py                             # [Omar Hany Adel | 24100597] Training loop, callbacks, logging, 3-seed & --reproduce
+│   ├── evaluate.py                          # [Mohamed Yasser Mohamed | 24100631] Metrics, confusion matrix, ROC, error analysis
+│   ├── predict.py                           # [Mohamed Yasser Mohamed | 24100631] Inference on a raw image (.keras / .tflite)
+│   └── utils/                               # Supporting modules used by the five files above
+│       ├── config.py                        # [Omar Hany Adel | 24100597] Paths, YAML config loader & team study map
+│       ├── baselines.py                     # [Khaled Mohamed Ahmed | 24100541] Fits & scores majority and logistic-regression baselines
+│       ├── experiments.py                   # [Shahd Emad Eldeen Mossad | 24100568] Tuning & ablation studies (--author / --study)
+│       ├── hand_counts.py                   # [Nouran Reda Moustafa | 24100658] ResNet-50 / VGG16 / Model C hand counts vs Keras
+│       ├── optimize.py                      # [Mohamed Yasser & Omar Hany] Bonus TFLite FP32/FP16/INT8 size & latency benchmark
+│       └── reproduce.py                     # [Omar Hany Adel | 24100597] One-command reproduction of the final test metrics
 ├── experiments/                             # [Shahd Emad Eldeen Mossad | 24100568] Experiment tracking logs, curves & evaluations
+│   ├── notebooks/                           # Per-member experiment notebooks (executed runs kept as evidence)
+│   │   ├── 03_model_architect_experiments.ipynb # [Nouran Reda Moustafa | 24100658] Model B/C dropout, freeze/unfreeze & width
+│   │   ├── 04_hyperparameter_tuning.ipynb   # [Shahd Emad Eldeen Mossad | 24100568] LR, batch size & optimizer tuning (Colab T4)
+│   │   ├── 05_baselines_and_model_a.ipynb   # [Khaled Mohamed Ahmed | 24100541] Both baselines & Model A comparison
+│   │   └── 06_colab_full_pipeline.ipynb     # [Omar Hany Adel & All Team] Full training, ablations & test evaluation on Colab T4
+│   ├── ABLATIONS_AND_CURVES.md              # [Nouran, Adham & Shahd] Question, result and conclusion of each ablation; curve interpretation
 │   ├── experiment_log.csv                   # [Shahd Emad Eldeen Mossad & Omar Hany Adel] Unified run log with all required columns
 │   ├── baseline_comparison.csv              # [Khaled Mohamed Ahmed | 24100541] Validation metrics for Majority & LogReg baselines
 │   ├── baseline_test_comparison.csv         # [Khaled Mohamed Ahmed | 24100541] Held-out test metrics for Majority & LogReg baselines
@@ -88,6 +95,9 @@ PlantVillage/
 │   └── README.md                            # [Mohamed Yasser Mohamed | 24100631] Demo setup & features
 ├── report/                                  # [Omar Hany Adel (Coordinator) & All Team] Technical report PDF, slides & param counts
 │   ├── README.md                            # [All Team] Report outline & contribution table
+│   ├── AIE231_Project_Proposal.pdf          # [All Team] Week 9 proposal (problem, metric, plan, roles)
+│   ├── SPEC_COMPLIANCE.md                   # [Omar Hany Adel | 24100597] Rubric item → evidence → status checklist
+│   ├── REPORT_UPDATES.md                    # [All Team] Changes to apply to the report PDF before v1.0
 │   ├── param_count.md                       # [Nouran Reda Moustafa | 24100658] Hand-computed parameter counts (Models A, B, C)
 │   ├── AIE231_PlantVillage_Report.pdf       # [All Team] 9-page IEEE technical report PDF (plus References on p. 10)
 │   └── AIE231_PlantVillage_Slides.pdf       # [All Team] 12-slide 16:9 Week 14 presentation deck PDF
@@ -102,17 +112,19 @@ PlantVillage/
 
 All logged runs are recorded in [`experiments/experiment_log.csv`](experiments/experiment_log.csv).
 
+> **Status (2026-12-20):** the open items before `v1.0` are tracked in [`report/SPEC_COMPLIANCE.md`](report/SPEC_COMPLIANCE.md). Model A and the 3-seed Model C rows are filled by [`experiments/notebooks/06_colab_full_pipeline.ipynb`](experiments/notebooks/06_colab_full_pipeline.ipynb), which also re-evaluates the baselines and all three models **once, on the same held-out `test.csv`**. Until then, the VGG16 test row (8,146 images, separate Colab split) and the baseline test rows (8,151 images) come from different test splits and must not be compared directly.
+
 ### Final Model & Baseline Comparison Table
 | Model / Baseline | Config / Script | Parameters | Validation Accuracy | Validation Loss | 3-Seed & Held-Out Test Metrics |
 |---|---|---:|---:|---:|---|
-| **Majority Baseline (Trivial)** | `src/baselines.py` | 0 | **10.14%** (Val Macro-F1 **0.0048**) | — | Test: **10.13%** Acc, **0.0048** Macro-F1 (`experiments/baseline_test_comparison.csv`) |
-| **Logistic Regression (32×32 RGB)** | `src/baselines.py` | 116,774 | **71.37%** (Val Macro-F1 **0.6296**) | — | Test: **70.79%** Acc, **0.6198** Macro-F1 (`experiments/baseline_test_comparison.csv`) |
-| **Model A: Custom 4-Block CNN** | `configs/model_a_custom_cnn.yaml` | 540,934 | *Run on Colab T4 via `notebooks/05_baselines_and_model_a.ipynb`* | — | `python -m src.train --config configs/model_a_custom_cnn.yaml --author "Khaled Mohamed Ahmed"` |
+| **Majority Baseline (Trivial)** | `src/utils/baselines.py` | 0 | **10.14%** (Val Macro-F1 **0.0048**) | — | Test: **10.13%** Acc, **0.0048** Macro-F1 (`experiments/baseline_test_comparison.csv`) |
+| **Logistic Regression (32×32 RGB)** | `src/utils/baselines.py` | 116,774 | **71.37%** (Val Macro-F1 **0.6296**) | — | Test: **70.79%** Acc, **0.6198** Macro-F1 (`experiments/baseline_test_comparison.csv`) |
+| **Model A: Custom 4-Block CNN** | `configs/model_a_custom_cnn.yaml` | 540,934 | *Run on Colab T4 via `experiments/notebooks/05_baselines_and_model_a.ipynb`* | — | `python -m src.train --config configs/model_a_custom_cnn.yaml --author "Khaled Mohamed Ahmed"` |
 | **Model B: VGG16 Transfer (Frozen Base)** | `configs/model_b_vgg16_transfer.yaml` | 14,855,782 | **93.56% ± 0.48%** (Val F1 **0.9201 ± 0.0058**, 3 seeds `21,42,84`, 5 ep) | **0.1939–0.2095** | Test (`8,146` imgs): **94.39%** Acc, **0.9327** Macro-F1, **0.9992** OvR AUC (`experiments/evaluation/vgg16_frozen/`) |
 | **Model B: ResNet-50 (Frozen Base)** | `configs/model_b_transfer.yaml` | 24,656,294 | **97.67%** (seed 42, 10 ep) | **0.0735** | Test CM/ROC generated via `src.evaluate` |
 | **Model C: ResNet-50 (Fine-Tuned, Last 25 Layers)** | `configs/model_c_finetune.yaml` | 24,656,294 | **98.32%** (best **98.96%**, seed 42, 10 ep) | **0.0665** | 3-seed mean ± std & test metrics via `python -m src.train --reproduce` |
 
-### Recorded Colab T4 Hyperparameter Tuning & VGG16 Controlled Ablations (`notebooks/04_hyperparameter_tuning.ipynb`, `experiments/vgg16_study/`)
+### Recorded Colab T4 Hyperparameter Tuning & VGG16 Controlled Ablations (`experiments/notebooks/04_hyperparameter_tuning.ipynb`, `experiments/vgg16_study/`)
 *1. Custom CNN (128×128, `114,662` params), 25% stratified training subset, 5 epochs, seed `42`:*
 - **Learning Rate (`{0.001, 0.0003, 0.0001}`, Adam, batch size 64)**: `lr=0.001` achieved the best Val Macro-F1 (`0.4288`, Val Acc `59.90%`) vs `0.0003` (`0.2549`, `41.31%`) and `0.0001` (`0.1589`, `33.97%`).
 - **Batch Size (`{32, 64, 128}`, Adam, `lr=0.001`)**: `batch_size=32` achieved the highest Val Macro-F1 (`0.5076`, Val Acc `62.81%`) vs `64` (`0.4135`, `54.05%`) and `128` (`0.3088`, `47.85%`).
@@ -123,7 +135,7 @@ All logged runs are recorded in [`experiments/experiment_log.csv`](experiments/e
 - **Augmentation, Dropout & Block5 Unfreezing (`lr=1e-4`, 2 ep)**: Removing dropout pushed Train Acc to `56.97%` (`69.26%` Val Acc, `0.6252` Macro-F1), while unfreezing `block5` jumped to `79.00%` Val Acc (`0.7356` Macro-F1).
 - **3-Seed Stability & Held-Out Test (`lr=0.001, bs=32, 5 ep`, seeds `21, 42, 84`)**: Achieved `93.56% ± 0.48%` Val Acc (`0.9201 ± 0.0058` Val Macro-F1), **94.39%** Test Acc, **0.9327** Test Macro-F1, and **0.9992** OvR Macro-AUC on `8,146` unseen test images (lowest test F1: `Tomato___Early_blight` `0.6891` with `54.67%` recall; top 20 error breakdown: `12` Same-Crop Confusion, `5` False Negatives led by `Peach___Bacterial_spot → Peach___healthy`, `2` Cross-Crop, `1` False Positive).
 
-### Recorded Colab T4 Architecture & Regularization Ablations (`notebooks/03_model_architect_experiments.ipynb`)
+### Recorded Colab T4 Architecture & Regularization Ablations (`experiments/notebooks/03_model_architect_experiments.ipynb`)
 *Setup: ResNet-50, 224×224 RGB, 10 epochs, Adam, balanced class weights, seed `42`.*
 
 | Run ID | Model Configuration | Parameters | Train Acc | Val Loss | Val Acc | Best Val Acc |
@@ -135,7 +147,7 @@ All logged runs are recorded in [`experiments/experiment_log.csv`](experiments/e
 | `B_units_1024` | Model B Width Ablation (`dense_units=1024`) | 25,724,838 | 96.00% | 0.1051 | 96.93% | 97.70% |
 | `C_finetuned` | **Model C (Last 25 layers unfrozen, BN frozen, lr=5e-5)** | 24,656,294 | **99.58%** | **0.0665** | **98.32%** | **98.96%** |
 
-Controlled augmentation and class-weight ablations are defined in [`configs/ablation_no_augmentation.yaml`](configs/ablation_no_augmentation.yaml) and [`configs/ablation_no_class_weights.yaml`](configs/ablation_no_class_weights.yaml) and executed via `python -m src.run_experiments --suite ablations`.
+Controlled augmentation and class-weight ablations are defined in [`configs/ablation_no_augmentation.yaml`](configs/ablation_no_augmentation.yaml) and [`configs/ablation_no_class_weights.yaml`](configs/ablation_no_class_weights.yaml) and executed via `python -m src.utils.experiments --study ablations`.
 
 ---
 
@@ -176,7 +188,12 @@ pip install -r requirements.txt
 ### Reproducibility Guarantees
 - **Pinned package versions:** All dependencies in [`requirements.txt`](requirements.txt) are strictly pinned with `==`.
 - **Fixed random seeds:** `src/train.py` locks `PYTHONHASHSEED`, Python `random`, `numpy`, and `tensorflow` random seeds (`42` by default; `[42, 123, 999]` for 3-seed runs), alongside hash-grouped leak-free splits (`split_dataset`, `verify_no_leakage`).
-- **One command to reproduce the final model's 3-seed training and held-out test metrics:**
+- **One command to reproduce the final model's held-out test metrics (used at the start of the pitch, no retraining):**
+```bash
+python -m src.utils.reproduce
+```
+It downloads PlantVillage (TFDS) and the released final model (`output.final_model_url` in `configs/default_config.yaml`), rebuilds the same leak-free 70/15/15 split with seed 42, evaluates the final model and both baselines once on `test.csv`, and prints `MATCH`/`DIFF` against the committed `experiments/evaluation/test_metrics.json`.
+- **Full retraining of the final configuration over 3 seeds, then test evaluation:**
 ```bash
 python -m src.train --reproduce
 ```
@@ -194,7 +211,7 @@ python data/download_data.py --source zip --zip-path path/to/Plant_leaf_diseases
 python data/download_data.py --source kaggle
 python data/download_data.py --source tfds
 ```
-You can also pass `--data-zip path/to/Plant_leaf_diseases_dataset_with_augmentation.zip` directly to `src\experiments.py` or `src.train`.
+You can also pass `--data-zip path/to/Plant_leaf_diseases_dataset_with_augmentation.zip` directly to `src\utils\experiments.py` or `src.train`.
 
 ### Step 2: Exploratory Data Analysis
 Open and execute [`notebooks/01_eda.ipynb`](notebooks/01_eda.ipynb) to inspect class imbalance, duplicates, image statistics, leakage verification, and generate `data/processed/{train,val,test}.csv`:
@@ -209,7 +226,7 @@ python -m src.train --config configs/model_a_custom_cnn.yaml --author "Khaled Mo
 ```
 Compare Majority-class & Logistic Regression baselines with a saved checkpoint on the shared validation split:
 ```bash
-python -m src.baselines --model models/plant_disease_model.keras
+python -m src.utils.baselines --model models/plant_disease_model.keras
 ```
 Train Model B (Frozen ResNet-50) or Model C (Fine-tuned ResNet-50 across 3 seeds `42, 123, 999`):
 ```bash
@@ -221,33 +238,38 @@ Run per-member studies on the **DEVELOPMENT set (train/val splits only)** logged
 # All runs use the DEVELOPMENT set only and are logged in experiments/experiment_log.csv
 
 # Omar Hany Adel (Role 1: Tech Lead)
-python src\experiments.py --author "Omar Hany Adel" --study multiseed
+python -m src.utils.experiments --author "Omar Hany Adel" --study multiseed
 
 # Adham Mohamed Waheed (Role 2: Data Engineer)
-python src\experiments.py --author "Adham Mohamed Waheed" --study augmentation
-python src\experiments.py --author "Adham Mohamed Waheed" --study class_weights
+python -m src.utils.experiments --author "Adham Mohamed Waheed" --study augmentation
+python -m src.utils.experiments --author "Adham Mohamed Waheed" --study class_weights
 
 # Khaled Mohamed Ahmed (Role 3: Baseline & Analysis Engineer)
-python src\experiments.py --author "Khaled Mohamed Ahmed" --study baselines
-python src\experiments.py --author "Khaled Mohamed Ahmed" --study model_a
+python -m src.utils.experiments --author "Khaled Mohamed Ahmed" --study baselines
+python -m src.utils.experiments --author "Khaled Mohamed Ahmed" --study model_a
 
 # Nouran Reda Moustafa (Role 4: Model Architect)
-python src\experiments.py --author "Nouran Reda Moustafa" --study architecture
-python src\experiments.py --author "Nouran Reda Moustafa" --study dropout
-python src\experiments.py --author "Nouran Reda Moustafa" --study transfer
+python -m src.utils.experiments --author "Nouran Reda Moustafa" --study architecture
+python -m src.utils.experiments --author "Nouran Reda Moustafa" --study dropout
+python -m src.utils.experiments --author "Nouran Reda Moustafa" --study transfer
 
 # Shahd Emad Eldeen Mossad (Role 5: Experimentation Engineer)
-python src\experiments.py --author "Shahd Emad Eldeen Mossad" --study lr
-python src\experiments.py --author "Shahd Emad Eldeen Mossad" --study bs
-python src\experiments.py --author "Shahd Emad Eldeen Mossad" --study optimizer
+python -m src.utils.experiments --author "Shahd Emad Eldeen Mossad" --study lr
+python -m src.utils.experiments --author "Shahd Emad Eldeen Mossad" --study bs
+python -m src.utils.experiments --author "Shahd Emad Eldeen Mossad" --study optimizer
 
 # Mohamed Yasser Mohamed (Role 6: Evaluation & Deployment Engineer)
-python src\experiments.py --author "Mohamed Yasser Mohamed" --study ablations
-python src\experiments.py --author "Mohamed Yasser Mohamed" --study dev_eval
+python -m src.utils.experiments --author "Mohamed Yasser Mohamed" --study ablations
+python -m src.utils.experiments --author "Mohamed Yasser Mohamed" --study dev_eval
 
-# Or run all suites via either entry point:
-python src\experiments.py --study all
-python -m src.run_experiments --suite all
+# Or run every study:
+python -m src.utils.experiments --study all
+```
+
+### Step 3b: Hand Parameter Counts
+Per-layer hand counts for Model A are in [`report/param_count.md`](report/param_count.md) §1; the ResNet-50 and VGG16 backbones and Model C's trainable split are counted block by block in §4 and checked against Keras with:
+```bash
+python -m src.utils.hand_counts
 ```
 
 ### Step 4: Held-Out Test Evaluation & Per-Model Error Analysis
@@ -276,19 +298,19 @@ pytest -v
 ```
 
 ### Step 8: One-Click Full GPU Pipeline (Google Colab T4)
-If running on Windows without local CUDA/TensorFlow support, open [`notebooks/06_colab_full_pipeline.ipynb`](notebooks/06_colab_full_pipeline.ipynb) in Google Colab (GPU T4) to execute dataset acquisition (`54,305` images / `38,008` train / `8,146` val / `8,151` test), Model A, all ablation studies, 3-seed Model C (`42, 123, 999`), and full `--all-models --include-baselines` test-set evaluation + failure-case CSVs end-to-end.
+If running on Windows without local CUDA/TensorFlow support, open [`experiments/notebooks/06_colab_full_pipeline.ipynb`](experiments/notebooks/06_colab_full_pipeline.ipynb) in Google Colab (GPU T4) to run, from a fresh clone: TFDS download and verification, Model A, Model B (frozen ResNet-50), the class-weight ablation with per-class recall, 3-seed Model C (`42, 123, 999`), the hand parameter-count and GradientTape check, one `--all-models --include-baselines` test-set evaluation on the shared split, and inference timing. Epoch caps at the top of the notebook keep each run under 30 minutes on a T4.
 
 ### Step 9: Bonus Engineering Tracks (Model Optimization, Cross-Domain PlantDoc & Cloud Deploy)
-- **Model-Size & Latency Optimization (`src/optimize.py`):** Export FP32, Float16, and Dynamic-Range / Calibrated INT8 `.tflite` models and measure disk footprint reduction, ms/image latency, and Macro-F1 retention:
+- **Model-Size & Latency Optimization (`src/utils/optimize.py`):** Export FP32, Float16, and Dynamic-Range / Calibrated INT8 `.tflite` models and measure disk footprint reduction, ms/image latency, and Macro-F1 retention:
   ```bash
-  python -m src.optimize --model models/plant_disease_model.keras --test-csv data/processed/test.csv --train-csv data/processed/train.csv
+  python -m src.utils.optimize --model models/plant_disease_model.keras --test-csv data/processed/test.csv --train-csv data/processed/train.csv
   ```
 - **Second-Dataset Generalization (`PlantDoc`):** Acquire public field-leaf images and evaluate cross-domain shift against PlantVillage:
   ```bash
   python data/download_data.py --source plantdoc
   python -m src.evaluate --model models/plant_disease_model.keras --external-dataset data/external/plantdoc
   ```
-- **Public Demo & CI (`28` tests):** Ready for one-click **Streamlit Community Cloud** deploy (`app/app.py` + `.streamlit/config.toml` + `requirements-demo.txt`) and verified on push/PR via GitHub Actions (`.github/workflows/ci.yml` running `unittest` + `pytest`).
+- **Public Demo & CI :** Ready for one-click **Streamlit Community Cloud** deploy (`app/app.py` + `.streamlit/config.toml` + `requirements-demo.txt`) and verified on push/PR via GitHub Actions (`.github/workflows/ci.yml` running `unittest` + `pytest`).
 
 ---
 
@@ -305,11 +327,11 @@ If running on Windows without local CUDA/TensorFlow support, open [`notebooks/06
 
 | Role | Member | University ID | Work Package Owner | Deliverables (Code & Files) | Neural-Network Contribution |
 | :--- | :--- | :---: | :--- | :--- | :--- |
-| **1. Tech Lead** | Omar Hany Adel | 24100597 | Problem formulation, repository structure, integration, code review, final model selection | Project skeleton, `README.md`, `requirements.txt`, `pytest.ini`, `configs/`, `src/config.py`, `src/train.py`, `notebooks/02_results.ipynb`, `notebooks/06_colab_full_pipeline.ipynb`, `.github/workflows/ci.yml` | Trains final Model C across 3 seeds (`42, 123, 999`) & owns the final results table |
+| **1. Tech Lead** | Omar Hany Adel | 24100597 | Problem formulation, repository structure, integration, code review, final model selection | Project skeleton, `README.md`, `requirements.txt`, `pytest.ini`, `configs/`, `src/utils/config.py`, `src/train.py`, `notebooks/02_results.ipynb`, `experiments/notebooks/06_colab_full_pipeline.ipynb`, `.github/workflows/ci.yml` | Trains final Model C across 3 seeds (`42, 123, 999`) & owns the final results table |
 | **2. Data Engineer** | Adham Mohamed Waheed | 24100500 | Data loading, cleaning, deduplication, splitting, scaling, encoding, imbalance handling, augmentation | `data/`, `src/data.py` (with `verify_no_leakage`), `configs/ablation_no_*.yaml`, `tests/test_repo_and_data.py` | Runs imbalance (class weights) and augmentation ablations |
-| **3. Baseline & Analysis Engineer** | Khaled Mohamed Ahmed | 24100541 | Exploratory data analysis and both baselines (Majority-class & Logistic Regression) | `notebooks/01_eda.ipynb`, `notebooks/05_baselines_and_model_a.ipynb`, `src/baselines.py`, `configs/model_a_custom_cnn.yaml` | Trains Model A (Custom CNN) and compares it with both baselines |
-| **4. Model Architect** | Nouran Reda Moustafa | 24100658 | Architecture design, hand parameter counts, regularization | `src/models.py`, `report/param_count.md`, `notebooks/03_model_architect_experiments.ipynb`, `configs/model_b_*.yaml`, `configs/ablation_no_dropout.yaml`, `configs/ablation_units_*.yaml` | Runs architecture width & regularization ablations (Models B & C), writes `tf.GradientTape` step |
-| **5. Experimentation Engineer** | Shahd Emad Eldeen Mossad | 24100568 | Hyperparameter tuning and experiment tracking | `src/experiments.py`, `src/run_experiments.py`, `experiments/`, `experiments/curves/`, `notebooks/04_hyperparameter_tuning.ipynb` | Runs learning-rate, batch-size, and optimizer studies |
+| **3. Baseline & Analysis Engineer** | Khaled Mohamed Ahmed | 24100541 | Exploratory data analysis and both baselines (Majority-class & Logistic Regression) | `notebooks/01_eda.ipynb`, `experiments/notebooks/05_baselines_and_model_a.ipynb`, `src/utils/baselines.py`, `configs/model_a_custom_cnn.yaml` | Trains Model A (Custom CNN) and compares it with both baselines |
+| **4. Model Architect** | Nouran Reda Moustafa | 24100658 | Architecture design, hand parameter counts, regularization | `src/models.py`, `report/param_count.md`, `experiments/notebooks/03_model_architect_experiments.ipynb`, `configs/model_b_*.yaml`, `configs/ablation_no_dropout.yaml`, `configs/ablation_units_*.yaml` | Runs architecture width & regularization ablations (Models B & C), writes `tf.GradientTape` step |
+| **5. Experimentation Engineer** | Shahd Emad Eldeen Mossad | 24100568 | Hyperparameter tuning and experiment tracking | `src/utils/experiments.py`, `experiments/`, `experiments/curves/`, `experiments/notebooks/04_hyperparameter_tuning.ipynb` | Runs learning-rate, batch-size, and optimizer studies |
 | **6. Evaluation & Deployment Engineer** | Mohamed Yasser Mohamed | 24100631 | Test-set evaluation, error analysis, inference pipeline, demo app | `src/evaluate.py`, `src/predict.py`, `app/app.py`, `models/README.md`, `tests/test_models_and_pipeline.py` | Produces confusion matrix, OvR ROC-AUC curves, and `>= 20` failure-case error analysis for every model |
 
 ---

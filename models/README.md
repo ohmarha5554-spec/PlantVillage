@@ -8,3 +8,4 @@ This directory stores trained model artifacts, serialized checkpoints, and share
 - `preprocessing_config.json`: Shared preprocessing metadata (image size `224x224`, RGB bilinear resizing, `[0, 1]` rescaling, ImageNet Caffe BGR means, split ratios, and seed).
 - `plant_disease_model.keras`: Final saved production model checkpoint (Model C fine-tuned ResNet-50, best seed selected by `val_macro_f1`).
 - `checkpoints/`: Intermediate training checkpoints per epoch (git-ignored).
+- `studies/`: Checkpoints of tuning and ablation runs (git-ignored), kept apart so they never overwrite the final model or enter `--all-models` evaluation.

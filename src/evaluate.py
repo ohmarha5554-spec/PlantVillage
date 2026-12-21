@@ -566,7 +566,7 @@ def evaluate_test_set(
         comparison_rows.append({k: v for k, v in res.items() if k != "error_analysis"})
 
     if (include_baselines or baselines_only) and Path(train_csv).is_file():
-        from src.baselines import fit_and_predict_baselines
+        from src.utils.baselines import fit_and_predict_baselines
 
         train_df = pd.read_csv(train_csv)
         y_true_base, baseline_probs, _ = fit_and_predict_baselines(

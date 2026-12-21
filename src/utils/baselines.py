@@ -1,5 +1,5 @@
 """
-src/baselines.py
+src/utils/baselines.py
 Owner: Khaled Mohamed Ahmed (24100541) — Role 3: Baseline & Analysis Engineer
 Work Package: Trivial (Majority-class) and simple learned (Logistic Regression)
 baselines, plus comparative validation/test benchmarking against Model A & neural checkpoints.
@@ -8,7 +8,6 @@ baselines, plus comparative validation/test benchmarking against Model A & neura
 from __future__ import annotations
 
 import argparse
-import sys
 import time
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
@@ -17,10 +16,6 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from sklearn.metrics import accuracy_score, f1_score, precision_score, recall_score
-
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-if str(PROJECT_ROOT) not in sys.path:
-    sys.path.insert(0, str(PROJECT_ROOT))
 
 from src.data import DataFrameImageSequence, preprocess_pil_image, resolve_path_column
 from src.models import MajorityClassBaseline, build_logistic_regression_baseline

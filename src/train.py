@@ -25,21 +25,13 @@ from typing import Any, Dict, List, Optional
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-import yaml
 from sklearn.metrics import classification_report, f1_score, recall_score
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-if str(PROJECT_ROOT) not in sys.path:
-    sys.path.insert(0, str(PROJECT_ROOT))
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
 
-from src.config import (
-    DEFAULT_CONFIG_PATH,
-    EXPERIMENT_LOG_PATH,
-    PROJECT_ROOT,
-    deep_merge_configs,
-    load_experiment_config,
-    load_yaml,
-)
+from src.utils.config import EXPERIMENT_LOG_PATH, load_experiment_config, project_path
 from src.data import (
     calculate_class_weights,
     get_data_generators,
@@ -47,6 +39,7 @@ from src.data import (
     save_processed_splits,
     scan_and_catalog_dataset,
     split_dataset,
+    subsample_split,
     verify_no_leakage,
 )
 from src.models import (
@@ -89,7 +82,7 @@ def manual_gradient_tape_step(model, optimizer, loss_fn, x_batch, y_batch) -> fl
     return float(manual_train_step(model, x_batch, y_batch, optimizer, loss_fn))
 
 
-def append_experiment_log(row: Dict[str, Any], log_path: Path = Path("experiments/experiment_log.csv")) -> None:
+def append_experiment_log(row: Dict[str, Any], log_path: Path = EXPERIMENT_LOG_PATH) -> None:
     """Appends a single experiment summary record to the unified experiment CSV table."""
     log_path.parent.mkdir(parents=True, exist_ok=True)
     write_header = not log_path.exists() or log_path.stat().st_size == 0
@@ -219,12 +212,13 @@ def train_single_run(
 ) -> Dict[str, Any]:
     """Executes one complete training run with leakage check, logging, and curve saving."""
     import tensorflow as tf
-    from tensorflow.keras.callbacks import (
-        CSVLogger,
-        EarlyStopping,
-        ModelCheckpoint,
-        ReduceLROnPlateau,
-    )
+
+    # tf.keras attribute access works with Keras 3 (TF >= 2.16); the
+    # `from tensorflow.keras.callbacks import ...` module path does not.
+    CSVLogger = tf.keras.callbacks.CSVLogger
+    EarlyStopping = tf.keras.callbacks.EarlyStopping
+    ModelCheckpoint = tf.keras.callbacks.ModelCheckpoint
+    ReduceLROnPlateau = tf.keras.callbacks.ReduceLROnPlateau
 
     set_global_seeds(seed)
 
@@ -233,8 +227,8 @@ def train_single_run(
     model_cfg = config.get("model", {})
     output_cfg = config.get("output", {})
 
-    raw_dir = data_cfg.get("raw_dir", "data/raw/plantvillage")
-    processed_dir = data_cfg.get("processed_dir", "data/processed")
+    raw_dir = project_path(data_cfg.get("raw_dir", "data/raw/plantvillage"))
+    processed_dir = project_path(data_cfg.get("processed_dir", "data/processed"))
     dedup_cfg = data_cfg.get("deduplication", {})
     skip_exact_dups = bool(dedup_cfg.get("enable", True))
     print(f"\n--- Starting Training [Seed {seed}] ---")
@@ -262,6 +256,12 @@ def train_single_run(
     print(f"Leakage check passed: {leakage_report}")
     save_processed_splits(train_df, val_df, test_df, processed_dir)
 
+    # Tuning studies may train on a stratified fraction of the training split; val/test stay whole.
+    train_fraction = float(data_cfg.get("train_fraction", 1.0))
+    if train_fraction < 1.0:
+        train_df = subsample_split(train_df, train_fraction, random_state=split_seed)
+        print(f"Training on a stratified {train_fraction:.0%} subset: {len(train_df)} images.")
+
     use_class_weights = bool(data_cfg.get("use_class_weights", True))
     class_weights = calculate_class_weights(train_df) if use_class_weights else None
     if class_weights:
@@ -284,10 +284,10 @@ def train_single_run(
         seed=seed,
     )
 
-    models_dir = Path("models")
+    models_dir = project_path("models")
     models_dir.mkdir(parents=True, exist_ok=True)
     class_names = list(train_gen.class_indices.keys())
-    class_names_path = Path(output_cfg.get("class_names_path", "models/class_names.json"))
+    class_names_path = project_path(output_cfg.get("class_names_path", "models/class_names.json"))
     class_names_path.parent.mkdir(parents=True, exist_ok=True)
     with open(class_names_path, "w", encoding="utf-8") as f:
         json.dump(class_names, f, indent=2)
@@ -336,11 +336,11 @@ def train_single_run(
     )
 
     exp_name = config.get("experiment_name", "experiment")
-    chkpt_dir = Path(output_cfg.get("checkpoints_dir", "models/checkpoints"))
+    chkpt_dir = project_path(output_cfg.get("checkpoints_dir", "models/checkpoints"))
     chkpt_dir.mkdir(parents=True, exist_ok=True)
     chkpt_path = chkpt_dir / f"{exp_name}_seed{seed}_best.keras"
 
-    csv_log_path = Path("experiments") / f"{exp_name}_seed{seed}_epochs.csv"
+    csv_log_path = project_path("experiments") / f"{exp_name}_seed{seed}_epochs.csv"
     csv_log_path.parent.mkdir(parents=True, exist_ok=True)
 
     es_cfg = train_cfg.get("early_stopping", {})
@@ -373,11 +373,11 @@ def train_single_run(
     )
     training_time_sec = round(time.perf_counter() - start_time, 2)
 
-    final_model_path = final_model_override or Path(output_cfg.get("final_model_path", "models/plant_disease_model.keras"))
+    final_model_path = final_model_override or project_path(output_cfg.get("final_model_path", "models/plant_disease_model.keras"))
     final_model_path.parent.mkdir(parents=True, exist_ok=True)
     model.save(str(final_model_path))
 
-    curves_dir = Path(output_cfg.get("curves_dir", "experiments/curves"))
+    curves_dir = project_path(output_cfg.get("curves_dir", "experiments/curves"))
     plot_and_save_curves(history.history, curves_dir, f"{exp_name}_seed{seed}")
 
     val_gen.reset()
@@ -407,7 +407,7 @@ def train_single_run(
         }
         for cls_name in class_names
     ]
-    per_class_csv = Path("experiments") / f"{exp_name}_seed{seed}_per_class_val.csv"
+    per_class_csv = project_path("experiments") / f"{exp_name}_seed{seed}_per_class_val.csv"
     per_class_csv.parent.mkdir(parents=True, exist_ok=True)
     pd.DataFrame(per_class_rows).to_csv(per_class_csv, index=False)
 
@@ -423,7 +423,7 @@ def train_single_run(
         f"Time: {training_time_sec}s"
     )
 
-    log_file = Path(output_cfg.get("experiments_log_path", "experiments/experiment_log.csv"))
+    log_file = project_path(output_cfg.get("experiments_log_path", "experiments/experiment_log.csv"))
     effective_run_id = run_id or f"{exp_name}_seed{seed}"
     append_experiment_log(
         {
@@ -542,8 +542,8 @@ def _build_arg_parser() -> argparse.ArgumentParser:
 def ensure_raw_data(config: Dict[str, Any], smoke_test: bool = False) -> Path:
     """Ensures raw_dir exists, extracting from zip_path or creating smoke-test data as needed."""
     data_cfg = config.get("data", {})
-    raw_dir = Path(data_cfg.get("raw_dir", "data/raw/plantvillage"))
-    processed_dir = Path(data_cfg.get("processed_dir", "data/processed"))
+    raw_dir = project_path(data_cfg.get("raw_dir", "data/raw/plantvillage"))
+    processed_dir = project_path(data_cfg.get("processed_dir", "data/processed"))
     zip_path = data_cfg.get("zip_path")
 
     if zip_path:
@@ -580,7 +580,7 @@ def run_multi_seed_training(
 ) -> Dict[str, Any]:
     """Trains a configuration across all configured seeds and logs mean +/- std summary."""
     output_cfg = config.get("output", {})
-    target_final_path = Path(
+    target_final_path = project_path(
         final_model_path or output_cfg.get("final_model_path", "models/plant_disease_model.keras")
     )
     seeds = config.get("seeds", [42, 123, 999])
@@ -623,7 +623,7 @@ def run_multi_seed_training(
             for r in run_results
         ],
     }
-    summary_path = Path("experiments") / f"{exp_name}_multiseed_summary.json"
+    summary_path = project_path("experiments") / f"{exp_name}_multiseed_summary.json"
     summary_path.parent.mkdir(parents=True, exist_ok=True)
     with open(summary_path, "w", encoding="utf-8") as f:
         json.dump(summary_payload, f, indent=2)
@@ -653,7 +653,7 @@ def main() -> None:
     ensure_raw_data(config, smoke_test=args.smoke_test)
 
     output_cfg = config.get("output", {})
-    final_model_path = Path(output_cfg.get("final_model_path", "models/plant_disease_model.keras"))
+    final_model_path = project_path(output_cfg.get("final_model_path", "models/plant_disease_model.keras"))
 
     if args.multi_seed:
         run_multi_seed_training(
@@ -675,13 +675,13 @@ def main() -> None:
     if args.evaluate:
         from src.evaluate import evaluate_test_set
 
-        processed_dir = Path(config.get("data", {}).get("processed_dir", "data/processed"))
+        processed_dir = project_path(config.get("data", {}).get("processed_dir", "data/processed"))
         evaluate_test_set(
             model_path=str(final_model_path),
             test_csv=str(processed_dir / "test.csv"),
             train_csv=str(processed_dir / "train.csv"),
-            class_names_path=str(output_cfg.get("class_names_path", "models/class_names.json")),
-            output_dir=str(output_cfg.get("eval_dir", "experiments/evaluation")),
+            class_names_path=str(project_path(output_cfg.get("class_names_path", "models/class_names.json"))),
+            output_dir=str(project_path(output_cfg.get("eval_dir", "experiments/evaluation"))),
             batch_size=int(config.get("training", {}).get("batch_size", 32)),
             include_baselines=True,
         )

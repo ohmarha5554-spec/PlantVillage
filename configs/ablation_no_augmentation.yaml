@@ -24,3 +24,6 @@ training:
   optimizer: "adam"
   learning_rate: 0.001
   loss: "categorical_crossentropy"
+
+output:
+  final_model_path: "models/studies/ablation_no_augmentation.keras"

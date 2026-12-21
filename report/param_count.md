@@ -68,7 +68,7 @@ Input (224x224x3)
 | `predictions` (`num_classes=38`) | `(None, 38)` | `(512 * 38) + 38` | 19,494 |
 | **Head Total (`dense_units=512`)** | — | `1,049,088 + 19,494` | **1,068,582** |
 
-*(For the width ablation in `notebooks/03_model_architect_experiments.ipynb`: `dense_units=256` gives `(2048*256+256) + (256*38+38) = 534,310` head params / `24,122,022` total; `dense_units=1024` gives `(2048*1024+1024) + (1024*38+38) = 2,137,126` head params / `25,724,838` total.)*
+*(For the width ablation in `experiments/notebooks/03_model_architect_experiments.ipynb`: `dense_units=256` gives `(2048*256+256) + (256*38+38) = 534,310` head params / `24,122,022` total; `dense_units=1024` gives `(2048*1024+1024) + (1024*38+38) = 2,137,126` head params / `25,724,838` total.)*
 
 ### Model B & C Totals vs `model.summary()`
 
@@ -77,10 +77,10 @@ Input (224x224x3)
 | Total params (`dense_units=512`) | 24,656,294 | 24,656,294 | Yes |
 | Model B trainable (frozen base) | 1,068,582 | 1,068,582 | Yes |
 | Model B non-trainable | 23,587,712 | 23,587,712 | Yes |
-| Model C trainable (last 25 layers unfrozen, BN frozen) | — | 11,038,246 | Reported by Keras |
-| Model C non-trainable | — | 13,618,048 | Reported by Keras |
+| Model C trainable (last 25 layers unfrozen, BN frozen) | 11,038,246 | 11,038,246 | Yes (§4.3) |
+| Model C non-trainable | 13,618,048 | 13,618,048 | Yes (§4.3) |
 
-Model C's trainable split (`11,038,246 = 1,068,582` head `+ 9,969,664` unfrozen ResNet-50 convolutional weights) depends on which layers in the top 25 layers of ResNet-50 are `Conv2D` vs `BatchNormalization` (kept frozen for fine-tuning stability) and is verified automatically at runtime via `src.models.compute_hand_parameter_counts(model)`.
+Model C's trainable split (`11,038,246 = 1,068,582` head `+ 9,969,664` unfrozen ResNet-50 convolutional weights) is derived by hand in §4.3 below and checked against Keras by `python -m src.utils.hand_counts`.
 
 ### Model B & Model C Layer-by-Layer Output Shapes
 
@@ -88,7 +88,7 @@ Model C's trainable split (`11,038,246 = 1,068,582` head `+ 9,969,664` unfrozen 
 |---|---|---|---:|---:|---:|
 | `input_image` (InputLayer) | `(None, 224, 224, 3)` | `0` | 0 | 0 | 0 |
 | `resnet50_preprocess` (`ImageNetPreprocessLayer`) | `(None, 224, 224, 3)` | `0` (RGB→BGR − means) | 0 | 0 | 0 |
-| `resnet50` (Functional Submodel, 175 layers) | `(None, 7, 7, 2048)` | ImageNet backbone sum | 23,587,712 | 0 | 9,969,664 |
+| `resnet50` (Functional Submodel, 175 layers) | `(None, 7, 7, 2048)` | Sum of §4.1 (per block) | 23,587,712 | 0 | 9,969,664 |
 | `global_average_pooling` (GAP2D) | `(None, 2048)` | `0` | 0 | 0 | 0 |
 | `classifier_dense` (Dense, ReLU) | `(None, 512)` | `(2048 * 512) + 512` | 1,049,088 | 1,049,088 | 1,049,088 |
 | `classifier_dropout` (Dropout, `p=0.5`) | `(None, 512)` | `0` | 0 | 0 | 0 |
@@ -108,3 +108,78 @@ Model C's trainable split (`11,038,246 = 1,068,582` head `+ 9,969,664` unfrozen 
 | **He Normal Init + BatchNormalization (`use_bias=False`)** | Scales initial weights specifically for ReLU variance preservation and stabilizes internal activations per mini-batch, making redundant conv biases unnecessary. |
 | **Dense `512` Head + `Dropout(0.5)` + Early Stopping** | Balances representational capacity for 38 fine-grained classes against overfitting (`Dense 256` vs `1024` ablation) while randomly zeroing 50% of head activations during training. |
 | **Freezing BatchNorm in Model C (`lr=5e-5`)** | Adapts high-level ResNet-50 convolutional filters to leaf pathology with a small learning rate while preserving ImageNet running mean/variance statistics for stability. |
+
+---
+
+## 4. Backbone Hand Counts (every layer of the pretrained bases)
+
+Computed with the formulas above from the published architectures, without reading Keras. `python -m src.utils.hand_counts` prints the same tables and builds both backbones (`weights=None`) to check every total against `count_params()`; all three checks match.
+
+Keras' ResNet-50 and VGG16 convolutions use a bias, so Conv2D = `(F*F*C_in + 1) * filters`. BatchNormalization = `4*C`.
+
+### 4.1 ResNet-50 (`include_top=False`, input 224×224×3) — Models B and C
+
+Each bottleneck block is `1x1 conv (m) → BN → 3x3 conv (m) → BN → 1x1 conv (4m) → BN`, plus a `1x1 conv (4m) + BN` projection shortcut in the first block of each stage. ReLU, Add, ZeroPadding and pooling layers have 0 parameters.
+
+| Component | Output shape | Formula | Params |
+|---|---|---|---:|
+| conv1 (7x7/2, 64) + BN + ReLU + 3x3/2 max-pool | `(56, 56, 64)` | `(7*7*3+1)*64 + 4*64` | 9,728 |
+| conv2_block1 (projection shortcut) | `(56, 56, 256)` | `(1*1*64+1)*64 + (3*3*64+1)*64 + (1*1*64+1)*256 + (1*1*64+1)*256 + 4*256 + BN 4*(64+64+256)+4*256` | 76,928 |
+| conv2_block2 | `(56, 56, 256)` | `(1*1*256+1)*64 + (3*3*64+1)*64 + (1*1*64+1)*256 + BN 4*(64+64+256)` | 71,552 |
+| conv2_block3 | `(56, 56, 256)` | `(1*1*256+1)*64 + (3*3*64+1)*64 + (1*1*64+1)*256 + BN 4*(64+64+256)` | 71,552 |
+| conv3_block1 (projection shortcut) | `(28, 28, 512)` | `(1*1*256+1)*128 + (3*3*128+1)*128 + (1*1*128+1)*512 + (1*1*256+1)*512 + 4*512 + BN 4*(128+128+512)+4*512` | 383,232 |
+| conv3_block2 | `(28, 28, 512)` | `(1*1*512+1)*128 + (3*3*128+1)*128 + (1*1*128+1)*512 + BN 4*(128+128+512)` | 282,368 |
+| conv3_block3 | `(28, 28, 512)` | `(1*1*512+1)*128 + (3*3*128+1)*128 + (1*1*128+1)*512 + BN 4*(128+128+512)` | 282,368 |
+| conv3_block4 | `(28, 28, 512)` | `(1*1*512+1)*128 + (3*3*128+1)*128 + (1*1*128+1)*512 + BN 4*(128+128+512)` | 282,368 |
+| conv4_block1 (projection shortcut) | `(14, 14, 1024)` | `(1*1*512+1)*256 + (3*3*256+1)*256 + (1*1*256+1)*1024 + (1*1*512+1)*1024 + 4*1024 + BN 4*(256+256+1024)+4*1024` | 1,520,128 |
+| conv4_block2 | `(14, 14, 1024)` | `(1*1*1024+1)*256 + (3*3*256+1)*256 + (1*1*256+1)*1024 + BN 4*(256+256+1024)` | 1,121,792 |
+| conv4_block3 | `(14, 14, 1024)` | `(1*1*1024+1)*256 + (3*3*256+1)*256 + (1*1*256+1)*1024 + BN 4*(256+256+1024)` | 1,121,792 |
+| conv4_block4 | `(14, 14, 1024)` | `(1*1*1024+1)*256 + (3*3*256+1)*256 + (1*1*256+1)*1024 + BN 4*(256+256+1024)` | 1,121,792 |
+| conv4_block5 | `(14, 14, 1024)` | `(1*1*1024+1)*256 + (3*3*256+1)*256 + (1*1*256+1)*1024 + BN 4*(256+256+1024)` | 1,121,792 |
+| conv4_block6 | `(14, 14, 1024)` | `(1*1*1024+1)*256 + (3*3*256+1)*256 + (1*1*256+1)*1024 + BN 4*(256+256+1024)` | 1,121,792 |
+| conv5_block1 (projection shortcut) | `(7, 7, 2048)` | `(1*1*1024+1)*512 + (3*3*512+1)*512 + (1*1*512+1)*2048 + (1*1*1024+1)*2048 + 4*2048 + BN 4*(512+512+2048)+4*2048` | 6,054,912 |
+| conv5_block2 | `(7, 7, 2048)` | `(1*1*2048+1)*512 + (3*3*512+1)*512 + (1*1*512+1)*2048 + BN 4*(512+512+2048)` | 4,471,808 |
+| conv5_block3 | `(7, 7, 2048)` | `(1*1*2048+1)*512 + (3*3*512+1)*512 + (1*1*512+1)*2048 + BN 4*(512+512+2048)` | 4,471,808 |
+| **ResNet-50 base total** | `(7, 7, 2048)` | sum | **23,587,712** |
+
+Of these, 53,120 are BatchNorm moving means/variances (always non-trainable).
+
+### 4.2 VGG16 (`include_top=False`) — Model B variant used in `experiments/vgg16_study/`
+
+| Layer | Output shape | Formula | Params |
+|---|---|---|---:|
+| block1_conv1 (3x3, 64) | `(224, 224, 64)` | `(3*3*3+1)*64` | 1,792 |
+| block1_conv2 (3x3, 64) | `(224, 224, 64)` | `(3*3*64+1)*64` | 36,928 |
+| block1_pool (2x2) | `(112, 112, 64)` | `0` | 0 |
+| block2_conv1 (3x3, 128) | `(112, 112, 128)` | `(3*3*64+1)*128` | 73,856 |
+| block2_conv2 (3x3, 128) | `(112, 112, 128)` | `(3*3*128+1)*128` | 147,584 |
+| block2_pool (2x2) | `(56, 56, 128)` | `0` | 0 |
+| block3_conv1 (3x3, 256) | `(56, 56, 256)` | `(3*3*128+1)*256` | 295,168 |
+| block3_conv2 (3x3, 256) | `(56, 56, 256)` | `(3*3*256+1)*256` | 590,080 |
+| block3_conv3 (3x3, 256) | `(56, 56, 256)` | `(3*3*256+1)*256` | 590,080 |
+| block3_pool (2x2) | `(28, 28, 256)` | `0` | 0 |
+| block4_conv1 (3x3, 512) | `(28, 28, 512)` | `(3*3*256+1)*512` | 1,180,160 |
+| block4_conv2 (3x3, 512) | `(28, 28, 512)` | `(3*3*512+1)*512` | 2,359,808 |
+| block4_conv3 (3x3, 512) | `(28, 28, 512)` | `(3*3*512+1)*512` | 2,359,808 |
+| block4_pool (2x2) | `(14, 14, 512)` | `0` | 0 |
+| block5_conv1 (3x3, 512) | `(14, 14, 512)` | `(3*3*512+1)*512` | 2,359,808 |
+| block5_conv2 (3x3, 512) | `(14, 14, 512)` | `(3*3*512+1)*512` | 2,359,808 |
+| block5_conv3 (3x3, 512) | `(14, 14, 512)` | `(3*3*512+1)*512` | 2,359,808 |
+| block5_pool (2x2) | `(7, 7, 512)` | `0` | 0 |
+| **VGG16 base total** | `(7, 7, 512)` | sum | **14,714,688** |
+| GAP → Dense(256) → Dropout → Dense(38) head | `(38)` | `(512*256+256) + (256*38+38)` | 141,094 |
+| **VGG16 Model B total** | | | **14,855,782** (matches `experiment_log.csv`) |
+
+### 4.3 Model C trainable split (last 25 ResNet-50 layers unfrozen, BatchNorm frozen)
+
+The last 25 layers of Keras' ResNet-50 are all of `conv5_block3` (10 layers), all of `conv5_block2` (10 layers) and the last 5 layers of `conv5_block1` (`3_conv`, `0_bn`, `3_bn`, `add`, `out`). BatchNorm stays frozen, so only the convolutions in that range train:
+
+| Unfrozen weights | Formula | Params |
+|---|---|---:|
+| conv5_block2 convolutions | `(1*1*2048+1)*512 + (3*3*512+1)*512 + (1*1*512+1)*2048` | 4,459,520 |
+| conv5_block3 convolutions | same as block 2 | 4,459,520 |
+| conv5_block1 `3_conv` | `(1*1*512+1)*2048` | 1,050,624 |
+| Unfrozen backbone total | | 9,969,664 |
+| + classifier head | §2 | 1,068,582 |
+| **Model C trainable** | | **11,038,246** |
+| **Model C non-trainable** | `24,656,294 − 11,038,246` | **13,618,048** |
