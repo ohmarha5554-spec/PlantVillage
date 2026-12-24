@@ -30,7 +30,7 @@ Reference: VGG16 frozen base, Dense 256, Dropout 0.5, augmentation on, Adam `lr=
 
 Source: `experiments/vgg16_study/ablation_studies.csv`.
 
-**Conclusion.** Removing class weights raises accuracy by 4.7 points but lowers macro-F1 by 0.053: the model gains on the large classes and loses on the small ones. Our primary metric is macro-F1 because a missed disease in a rare class costs as much as in a common one, so class weights are kept. The per-class recall table for this ablation on the full split is `experiments/class_weights_per_class_recall_comparison.csv` (written by step 5b of `experiments/notebooks/06_colab_full_pipeline.ipynb`).
+**Conclusion.** Removing class weights raises accuracy by 4.7 points but lowers macro-F1 by 0.053: the model gains on the large classes and loses on the small ones. Our primary metric is macro-F1 because a missed disease in a rare class costs as much as in a common one, so class weights are kept. This result comes from a short run on 20 % of the data; the full-data study below does not repeat the macro-F1 gain.
 
 ## Ablation 3: Does training-only augmentation help?
 
@@ -70,6 +70,34 @@ This is not a single-factor change: Model C also uses a smaller learning rate, a
 
 **Conclusion.** A wider head does not help: 1024 units overfits (highest validation loss). 256 and 512 are within 0.3 points.
 
+## Full-data study on Model B (24 December 2026)
+
+Reference `FH_REF`: frozen ResNet-50, Dense 512, Dropout 0.5, Adam `lr=1e-3`, batch 32, class weights on, no augmentation, early stopping on validation loss (patience 3, at most 15 epochs), seed 42. All 37,928 training images, 8,146 validation images. Each run changes one factor. Author of the runs: Omar Hany Adel.
+
+| Factor | Run | Value | Val loss | Val acc | Val macro-F1 | Change |
+|---|---|---|---:|---:|---:|---:|
+| Reference | `FH_REF` | | 0.0851 | 97.37 % | 0.9666 | |
+| Learning rate | `FH_LR_0.0003` | 3e-4 | 0.0557 | 98.43 % | 0.9804 | +0.0138 |
+| Learning rate | `FH_LR_0.0001` | **1e-4** | **0.0487** | **98.58 %** | **0.9817** | **+0.0151** |
+| Batch size | `FH_BS_64` | 64 | 0.0792 | 97.51 % | 0.9709 | +0.0043 |
+| Batch size | `FH_BS_128` | 128 | 0.0609 | 98.12 % | 0.9765 | +0.0099 |
+| Optimizer | `FH_OPT_SGD` | SGD | 0.1785 | 95.70 % | 0.9469 | -0.0197 |
+| Optimizer | `FH_OPT_SGD_MOMENTUM` | SGD + momentum 0.9 | 0.0672 | 98.02 % | 0.9770 | +0.0104 |
+| Dense units | `FH_UNITS_256` | 256 | 0.0752 | 97.67 % | 0.9704 | +0.0038 |
+| Dense units | `FH_UNITS_1024` | 1024 | 0.0738 | 97.83 % | 0.9728 | +0.0062 |
+| Dropout | `FH_DROPOUT_0.0` | none | 0.1048 | 96.71 % | 0.9601 | -0.0065 |
+| Class weights | `FH_CLASSWEIGHTS_FALSE` | none | 0.0699 | 97.89 % | 0.9710 | +0.0044 |
+
+Source: `experiments/frozen_head/study_results.csv`.
+
+**Conclusions.**
+- **Learning rate** matters most. At 1e-3 the validation loss stops improving after epoch 4; at 1e-4 it still improves at epoch 15. The larger batch and SGD with momentum also beat the reference, which fits the same reading: the reference step is too large. We chose 1e-4.
+- **Optimizer.** Plain SGD at 1e-3 is still improving at epoch 15 (training loss 0.27, validation loss 0.18), so it is underfitting, not worse in principle.
+- **Dropout.** Without it the best epoch is the first one: training loss then falls to 0.05 while validation loss rises from 0.105 to 0.114. That is overfitting, so dropout 0.5 stays.
+- **Class weights** did *not* raise macro-F1 here (0.9666 with, 0.9710 without). They raised mean recall of the five rarest classes from 0.943 to 0.959 (`Raspberry___healthy` 0.88 to 0.96, `Potato___healthy` 0.83 to 0.88), but lowered `Corn Gray leaf spot` from 0.92 to 0.79 and `Tomato Early blight` from 0.89 to 0.81. Both are confused with a look-alike disease of the same crop, and with one seed we cannot say how much of that drop comes from the weights. `Potato___healthy` has 24 validation images, so one image is 4 points of recall. We kept class weights because they were part of the reference before the study and the gain without them is one seed only; this is a limitation, not a proven benefit. Per-class table: `experiments/class_weights_per_class_recall_comparison.csv`.
+
+One seed per run: differences below about 0.005 should not be over-read.
+
 ## Learning curves: overfitting or underfitting?
 
 | Run | Curve file | What the curves show |
@@ -77,11 +105,13 @@ This is not a single-factor change: Model C also uses a smaller learning rate, a
 | VGG16 final, seed 42 (5 epochs) | `vgg16_study/curves/FINAL_seed_42_learning_curves.png` | Validation loss (0.31 → 0.19) stays **below** training loss (1.16 → 0.38) and validation accuracy (≈ 0.94) above training accuracy (≈ 0.88) for all epochs. That is **not** overfitting: dropout and augmentation are active only during training, which makes the training numbers worse. Both curves are still improving at epoch 4, so the model is slightly **underfit**; more epochs would help. |
 | VGG16 ablations (2 epochs) | `vgg16_study/curves/ABL_*_learning_curves.png` | Both losses fall steeply and have not flattened: clear **underfitting**. This is why Ablations 1 and 3 on VGG16 are not used for decisions. |
 | ResNet-50, no dropout (10 epochs) | `experiment_log.csv` row `B_dropout_0.0` | Train accuracy 99.22 % vs validation 97.45 %, validation loss above the dropout run: the start of **overfitting**. |
-| Models A, B, C final runs | `curves/*_learning_curves.png` (written by `src/train.py`, notebook 06) | To be interpreted after the Colab run. |
+| Model B final, seed 42 (15 epochs) | `frozen_head/curves/FH_FINAL_seed42_learning_curves.png` | Validation loss reaches 0.0487 at epoch 15 while training loss is 0.0254. The gap is small and validation loss has not turned up, so there is no harmful **overfitting**. In seeds 123 and 999 the best epoch is 14 and validation loss rises slightly at 15, which is where early stopping is useful. |
+| Models A and C final runs | `curves/*_learning_curves.png` (written by `src/train.py`) | Training on the full data is running; to be written from the finished curves. |
 
 ## 3-seed result
 
 | Configuration | Seeds | Val accuracy | Val macro-F1 |
 |---|---|---:|---:|
 | VGG16 frozen, `lr=1e-3`, batch 32, 5 epochs | 21, 42, 84 | 93.56 % ± 0.48 % | 0.9201 ± 0.0058 |
+| **Model B, `lr=1e-4`, batch 32, Dense 512, Dropout 0.5** | 42, 123, 999 | 98.52 % ± 0.07 % | **0.9807 ± 0.0009** |
 | Model C, final configuration | 42, 123, 999 | `experiments/model_c_resnet50_finetuned_multiseed_summary.json` (notebook 06, step 6) | same file |

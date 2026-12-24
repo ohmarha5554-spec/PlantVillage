@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shutil
 from pathlib import Path
 from typing import Any, Dict, List
@@ -55,10 +56,12 @@ def copy_samples(public_dir: Path) -> List[Dict[str, Any]]:
     names = json.loads((PROJECT_ROOT / "models" / "class_names.json").read_text(encoding="utf-8"))
     test = pd.read_csv(PROJECT_ROOT / "experiments" / "evaluation" / "misclassified_images.csv")
     truth = {Path(p).name: c for p, c in zip(test["demo_filepath"].fillna(""), test["true_class"]) if p}
+    # export_demo_samples replaces characters such as parentheses in file names.
+    by_file_name = {re.sub(r"[^A-Za-z0-9_,-]+", "_", name): name for name in names}
     samples = []
     for image in sorted(source.glob("*.*")) + sorted((source / "failures").glob("*.*")):
         failure = image.parent.name == "failures"
-        true_class = truth.get(image.name) if failure else image.stem.rsplit("__", 1)[0]
+        true_class = truth.get(image.name) if failure else by_file_name.get(image.stem.rsplit("__", 1)[0])
         if true_class not in names:
             continue  # left over from an earlier evaluation
         shutil.copy2(image, target / image.name)

@@ -7,10 +7,12 @@ folder normalization, and image integrity verification.
 
 import argparse
 import os
+import re
 import shutil
 import stat
 import subprocess
 import sys
+import tarfile
 import zipfile
 from pathlib import Path
 
@@ -260,11 +262,23 @@ def download_plantdoc(dest_dir: Path = Path("data/external/plantdoc")) -> Path:
     _remove_clone(staging)
     print(f"Cloning PlantDoc field evaluation dataset from {repo_url}...")
     try:
-        subprocess.run(["git", "clone", "--depth", "1", repo_url, str(staging)], check=True)
-        for sub_name in ("test", "train"):
-            src_sub = staging / sub_name
-            if src_sub.is_dir():
-                _merge_move_dir(src_sub, dest_dir / sub_name)
+        # Only the test folder is evaluated; the whole repository is about 1 GB. Some file names contain
+        # characters such as "?" that Windows refuses, so git cannot check them out: read a tar instead.
+        subprocess.run(
+            ["git", "clone", "--depth", "1", "--filter=blob:none", "--no-checkout", repo_url, str(staging)], check=True
+        )
+        archive = staging / "test.tar"
+        subprocess.run(
+            ["git", "-C", str(staging), "-c", "core.protectNTFS=false", "archive", "-o", "test.tar", "HEAD", "test"],
+            check=True,
+        )
+        with tarfile.open(archive) as tar:
+            for member in tar:
+                if member.isfile():
+                    _, class_name, file_name = member.name.split("/")
+                    target = dest_dir / "test" / class_name / re.sub(r'[<>:"|?*]', "_", file_name)
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_bytes(tar.extractfile(member).read())
         print(f"PlantDoc dataset ready at {dest_dir}")
     except Exception as exc:
         print(f"PlantDoc download unavailable ({exc}). Place PlantDoc under {dest_dir} manually.", file=sys.stderr)

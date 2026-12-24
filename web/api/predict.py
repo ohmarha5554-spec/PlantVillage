@@ -31,7 +31,9 @@ def _load():
         try:
             from ai_edge_litert.interpreter import Interpreter
         except ImportError:  # local run in the project environment
-            from tensorflow.lite import Interpreter
+            import tensorflow as tf
+
+            Interpreter = tf.lite.Interpreter
         interpreter = Interpreter(model_path=str(MODEL_PATH), num_threads=2)
         interpreter.allocate_tensors()
         names = json.loads((ROOT / "model" / "class_names.json").read_text(encoding="utf-8"))

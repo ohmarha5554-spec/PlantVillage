@@ -117,17 +117,30 @@ PlantVillage/
 
 All logged runs are recorded in [`experiments/experiment_log.csv`](experiments/experiment_log.csv).
 
-> **Status (2026-12-20):** the open items before `v1.0` are tracked in [`report/SPEC_COMPLIANCE.md`](report/SPEC_COMPLIANCE.md). Model A and the 3-seed Model C rows are filled by [`experiments/notebooks/06_colab_full_pipeline.ipynb`](experiments/notebooks/06_colab_full_pipeline.ipynb), which also re-evaluates the baselines and all three models **once, on the same held-out `test.csv`**. Until then, the VGG16 test row (8,146 images, separate Colab split) and the baseline test rows (8,151 images) come from different test splits and must not be compared directly.
+**Final result so far: Model B (frozen ResNet-50), chosen on validation macro-F1.** All rows use the same held-out `test.csv` (8,210 images, 70/15/15 leak-free split, seed 42).
 
-### Final Model & Baseline Comparison Table
+| Model | Parameters | Val macro-F1 (3 seeds) | Test accuracy | Test macro-F1 | Test macro-AUC |
+|---|---:|---:|---:|---:|---:|
+| Majority baseline (trivial) | 0 | | 11.44% | 0.0054 | 0.5000 |
+| Logistic regression (32×32 pixels) | 116,774 | | 70.60% | 0.6107 | 0.9707 |
+| **Model B: frozen ResNet-50, `lr=1e-4`** | 24,656,294 | **0.9807 ± 0.0009** | **98.31%** | **0.9778** | **0.9998** |
+| Model A: custom CNN | 540,934 | full training running | | | |
+| Model C: fine-tuned ResNet-50 | 24,656,294 | full training next | | | |
+
+Sources: [`experiments/evaluation/test_model_comparison.csv`](experiments/evaluation/test_model_comparison.csv), [`experiments/frozen_head/final_three_seeds.json`](experiments/frozen_head/final_three_seeds.json). Of the 139 test errors, 98 are between two diseases of the same crop; the most common is `Corn Northern Leaf Blight` predicted as `Corn Gray leaf spot` (17 images). The full-data tuning study and the ablation conclusions are in [`experiments/ABLATIONS_AND_CURVES.md`](experiments/ABLATIONS_AND_CURVES.md); the checklist is [`report/SPEC_COMPLIANCE.md`](report/SPEC_COMPLIANCE.md).
+
+**Public demo:** https://plantvillage-demo.vercel.app (compressed copy of Model B, code in `web/`). **Local demo on Windows:** double-click `RUN_LIVE_DEMO.bat`.
+
+### Earlier runs on other splits (not comparable with the table above)
+The runs below were made on Colab before the split was rebuilt, with test sets of 8,146 (VGG16) and 8,151 images (baselines).
+
 | Model / Baseline | Config / Script | Parameters | Validation Accuracy | Validation Loss | 3-Seed & Held-Out Test Metrics |
 |---|---|---:|---:|---:|---|
 | **Majority Baseline (Trivial)** | `src/utils/baselines.py` | 0 | **10.14%** (Val Macro-F1 **0.0048**) | — | Test: **10.13%** Acc, **0.0048** Macro-F1 (`experiments/baseline_test_comparison.csv`) |
 | **Logistic Regression (32×32 RGB)** | `src/utils/baselines.py` | 116,774 | **71.37%** (Val Macro-F1 **0.6296**) | — | Test: **70.79%** Acc, **0.6198** Macro-F1 (`experiments/baseline_test_comparison.csv`) |
-| **Model A: Custom 4-Block CNN** | `configs/model_a_custom_cnn.yaml` | 540,934 | *Run on Colab T4 via `experiments/notebooks/05_baselines_and_model_a.ipynb`* | — | `python -m src.train --config configs/model_a_custom_cnn.yaml --author "Khaled Mohamed Ahmed"` |
 | **Model B: VGG16 Transfer (Frozen Base)** | `configs/model_b_vgg16_transfer.yaml` | 14,855,782 | **93.56% ± 0.48%** (Val F1 **0.9201 ± 0.0058**, 3 seeds `21,42,84`, 5 ep) | **0.1939–0.2095** | Test (`8,146` imgs): **94.39%** Acc, **0.9327** Macro-F1, **0.9992** OvR AUC (`experiments/evaluation/vgg16_frozen/`) |
-| **Model B: ResNet-50 (Frozen Base)** | `configs/model_b_transfer.yaml` | 24,656,294 | **97.67%** (seed 42, 10 ep) | **0.0735** | Test CM/ROC generated via `src.evaluate` |
-| **Model C: ResNet-50 (Fine-Tuned, Last 25 Layers)** | `configs/model_c_finetune.yaml` | 24,656,294 | **98.32%** (best **98.96%**, seed 42, 10 ep) | **0.0665** | 3-seed mean ± std & test metrics via `python -m src.train --reproduce` |
+| **Model B: ResNet-50 (Frozen Base)** | `configs/model_b_transfer.yaml` | 24,656,294 | **97.67%** (seed 42, 10 ep) | **0.0735** | Superseded by the full-data run above |
+| **Model C: ResNet-50 (Fine-Tuned, Last 25 Layers)** | `configs/model_c_finetune.yaml` | 24,656,294 | **98.32%** (best **98.96%**, seed 42, 10 ep) | **0.0665** | One seed, before the final split |
 
 ### Recorded Colab T4 Hyperparameter Tuning & VGG16 Controlled Ablations (`experiments/notebooks/04_hyperparameter_tuning.ipynb`, `experiments/vgg16_study/`)
 *1. Custom CNN (128×128, `114,662` params), 25% stratified training subset, 5 epochs, seed `42`:*
@@ -304,6 +317,7 @@ python -m src.predict --image path/to/leaf.jpg
 ```bash
 streamlit run app/app.py
 ```
+On Windows, double-click `RUN_LIVE_DEMO.bat`. The public copy is https://plantvillage-demo.vercel.app; after a new final model, rebuild it with `python -m src.utils.export_web`, then run `npx vercel deploy --prod` inside `web/`.
 
 ### Step 7: Run Unit Tests
 ```bash

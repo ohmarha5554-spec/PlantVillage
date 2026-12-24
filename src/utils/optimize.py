@@ -341,7 +341,7 @@ def run_optimization_benchmark(
     records: List[Dict[str, Any]] = [
         {
             "variant": f"Keras FP32 ({src_model.stem})",
-            "artifact_path": str(src_model),
+            "artifact_path": src_model.name,
             "model_size_mb": round(keras_size_mb, 3),
             "avg_inference_ms": round(single_keras_ms, 3),
             "accuracy": round(float(accuracy_score(y_true, keras_pred)), 4),
@@ -366,7 +366,7 @@ def run_optimization_benchmark(
         prob_diff = float(np.mean(np.max(np.abs(t_probs - keras_probs), axis=1)))
         records.append({
             "variant": variant_name,
-            "artifact_path": str(tflite_file),
+            "artifact_path": tflite_file.name,
             "model_size_mb": round(tflite_file.stat().st_size / (1024 * 1024), 3),
             "avg_inference_ms": round(t_ms, 3),
             "accuracy": round(float(accuracy_score(y_true, t_pred)), 4),
