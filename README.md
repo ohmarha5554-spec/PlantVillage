@@ -17,7 +17,7 @@ An end-to-end, leak-free deep learning pipeline to detect and classify plant dis
 ---
 
 ## 1. Problem Formulation & Dataset
-Smallholder farmers and agricultural extension officers need an affordable, fast screening tool to diagnose leaf infections before outbreaks spread across a field. Given a raw RGB leaf photograph resized to `(224, 224, 3)` and normalized to `[0, 1]`, our model outputs a 38-way Softmax probability distribution trained with `categorical_crossentropy` loss across 14 crop species and 38 healthy/diseased classes. Missing an active infection (false negative) allows pathogens such as Late Blight to destroy an entire harvest, whereas misclassifying a healthy leaf as diseased (false positive) causes unnecessary fungicide cost and environmental runoff; because false negatives carry the higher agronomic cost and class frequencies in PlantVillage vary by 36.23× (`152` vs. `5,507` images across `54,305` verified images; `15,084` healthy vs. `39,221` diseased), we select **Macro-F1** and **Per-Class Recall** as our primary metrics rather than raw accuracy alone.
+Smallholder farmers and agricultural extension officers need an affordable, fast screening tool to diagnose leaf infections before outbreaks spread across a field. Given a raw RGB leaf photograph resized to `(224, 224, 3)` and normalized to `[0, 1]`, our model outputs a 38-way Softmax probability distribution trained with `categorical_crossentropy` loss across 14 crop species and 38 healthy/diseased classes. Missing an active infection (false negative) allows pathogens such as Late Blight to destroy an entire harvest, whereas misclassifying a healthy leaf as diseased (false positive) causes unnecessary fungicide cost and environmental runoff; because false negatives carry the higher agronomic cost and class frequencies in PlantVillage vary by 36.23× (`152` vs. `5,507` images across `54,305` verified images; `15,084` healthy vs. `39,221` diseased), we select **Macro-F1** as our single primary evaluation metric (supported by **Per-Class Recall** as a secondary diagnostic metric) rather than raw accuracy alone.
 
 ### Dataset Links
 - **Authors' repository (used by `data/download_data.py`, RGB images, 38 classes, with leaf ids):** [spMohanty/PlantVillage-Dataset](https://github.com/spMohanty/PlantVillage-Dataset)
@@ -36,7 +36,7 @@ PlantVillage/
 ├── requirements-demo.txt                    # [Mohamed Yasser Mohamed | 24100631] Lightweight Streamlit Cloud deploy requirements
 ├── pytest.ini                               # [Omar Hany Adel | 24100597] Pytest root configuration (testpaths = tests)
 ├── .streamlit/config.toml                   # [Mohamed Yasser Mohamed | 24100631] Streamlit Community Cloud config & theme
-├── .github/workflows/ci.yml                 # [Omar Hany Adel | 24100597] CI running the unittest + pytest checks on Ubuntu
+├── .github/workflows/ci.yml                 # [Omar Hany Adel | 24100597] CI running py_compile, hand_counts, unittest + pytest on Ubuntu
 ├── configs/                                 # One YAML file per experiment / ablation configuration
 │   ├── default_config.yaml                  # [Omar Hany Adel | 24100597] Base configuration & multi-seed settings (42, 123, 999)
 │   ├── model_a_custom_cnn.yaml              # [Khaled Mohamed Ahmed | 24100541] Model A (Custom CNN) config
@@ -66,6 +66,8 @@ PlantVillage/
 │       ├── config.py                        # [Omar Hany Adel | 24100597] Paths, YAML config loader & team study map
 │       ├── baselines.py                     # [Khaled Mohamed Ahmed | 24100541] Fits & scores majority and logistic-regression baselines
 │       ├── experiments.py                   # [Shahd Emad Eldeen Mossad | 24100568] Tuning & ablation studies (--author / --study)
+│       ├── feature_cache.py                 # Frozen ResNet-50 output of each image, computed once and resumable
+│       ├── frozen_head.py                   # Model B head: tuning, ablations, 3 seeds and test report on the full split (CPU)
 │       ├── hand_counts.py                   # [Nouran Reda Moustafa | 24100658] ResNet-50 / VGG16 / Model C hand counts vs Keras
 │       ├── optimize.py                      # [Mohamed Yasser & Omar Hany] Bonus TFLite FP32/FP16/INT8 size & latency benchmark
 │       └── reproduce.py                     # [Omar Hany Adel | 24100597] One-command reproduction of the final test metrics
@@ -92,8 +94,9 @@ PlantVillage/
 │   ├── preprocessing_config.json            # Shared image scaling, resize & ImageNet preprocessing config
 │   └── README.md                            # Model artifacts documentation
 ├── app/                                     # [Mohamed Yasser Mohamed | 24100631] Live Streamlit diagnostic web demo
-│   ├── app.py                               # [Mohamed Yasser Mohamed | 24100631] Streamlit UI built on src.predict
-│   └── README.md                            # [Mohamed Yasser Mohamed | 24100631] Demo setup & features
+│   ├── app.py                               # [Mohamed Yasser Mohamed | 24100631] 3-tab Streamlit UI built on src.predict
+│   ├── requirements.txt                     # [Mohamed Yasser Mohamed | 24100631] Auto-detected Streamlit Cloud CPU requirements
+│   └── README.md                            # [Mohamed Yasser Mohamed | 24100631] Demo setup & cloud deploy guide
 ├── report/                                  # [Omar Hany Adel (Coordinator) & All Team] Technical report PDF, slides & param counts
 │   ├── README.md                            # [All Team] Report outline & contribution table
 │   ├── AIE231_Project_Proposal.pdf          # [All Team] Week 9 proposal (problem, metric, plan, roles)
@@ -104,6 +107,7 @@ PlantVillage/
 │   └── AIE231_PlantVillage_Slides.pdf       # [All Team] 12-slide 16:9 Week 14 presentation deck PDF
 └── tests/                                   # Unit tests covering repo integrity, data leakage, models, GradientTape & inference
     ├── test_repo_and_data.py                # [Omar Hany Adel & Adham Mohamed Waheed]
+    ├── test_frozen_head.py                  # Dataset location, portable paths, feature cache, head study
     └── test_models_and_pipeline.py          # [Khaled Mohamed, Nouran Reda & Mohamed Yasser]
 ```
 
@@ -193,7 +197,7 @@ pip install -r requirements.txt
 ```bash
 python -m src.utils.reproduce
 ```
-It downloads PlantVillage (authors' GitHub repository) and the released final model (`output.final_model_url` in `configs/default_config.yaml`), rebuilds the same leak-free 70/15/15 split with seed 42, evaluates the final model and both baselines once on `test.csv`, and prints `MATCH`/`DIFF` against the committed `experiments/evaluation/test_metrics.json`.
+It downloads PlantVillage from `data.source` in `configs/default_config.yaml` (the authors' GitHub repository, the same files the final model was trained and tested on, so the split is identical) and the released final model (`output.final_model_url` in `configs/default_config.yaml`), rebuilds the same leak-free 70/15/15 split with seed 42, evaluates the final model and both baselines once on `test.csv`, and prints `MATCH`/`DIFF` against the committed `experiments/evaluation/test_metrics.json`.
 - **Full retraining of the final configuration over 3 seeds, then test evaluation:**
 ```bash
 python -m src.train --reproduce
@@ -206,6 +210,8 @@ Download the real PlantVillage images into `data/raw/plantvillage` (needs only `
 python data/download_data.py
 ```
 The pipeline has no synthetic-data mode: training stops with an error when the images are missing.
+**The committed results use this GitHub copy.** It includes `leaf-map.json`, so all photos of one leaf stay in one split. TFDS re-encodes and renames the images, which gives a different split and different test numbers.
+The images may also stay outside the repository: set `PLANTVILLAGE_DATA_DIR`, or keep them in `~/PlantVillage_data/raw/plantvillage` (see [`data/README.md`](data/README.md)).
 Alternatively, extract a local PlantVillage/Mendeley `.zip` archive (automatically removing `Background_without_leaves` and normalizing folder names) or download via Kaggle / TFDS:
 ```bash
 python data/download_data.py --source zip --zip-path path/to/Plant_leaf_diseases_dataset_with_augmentation.zip
@@ -268,6 +274,12 @@ python -m src.utils.experiments --author "Mohamed Yasser Mohamed" --study dev_ev
 python -m src.utils.experiments --study all
 ```
 
+**Full training and test on a CPU.** One command trains the Model B head on the whole training split (reference, one-factor study, 3 seeds), saves `models/model_b_transfer.keras` and `models/plant_disease_model.keras`, then scores it and both baselines once on the test split:
+```bash
+python -m src.utils.frozen_head --all
+```
+It works because Model B's backbone is frozen: without augmentation its output for an image never changes, so it is computed once (`src/utils/feature_cache.py`). An interrupted run continues where it stopped.
+
 ### Step 3b: Hand Parameter Counts
 Per-layer hand counts for Model A are in [`report/param_count.md`](report/param_count.md) §1; the ResNet-50 and VGG16 backbones and Model C's trainable split are counted block by block in §4 and checked against Keras with:
 ```bash
@@ -275,11 +287,11 @@ python -m src.utils.hand_counts
 ```
 
 ### Step 4: Held-Out Test Evaluation & Per-Model Error Analysis
-Evaluate the final model (and optionally baselines plus all saved Model A/B/C checkpoints) once on the unseen test set to generate `confusion_matrix.png`, `roc_curves.png`, `classification_report.csv`, `misclassified_images.csv`, `confusion_pairs.csv`, and `error_analysis_samples.png` (`>= 20` samples) for each model:
+Evaluate the final model (and optionally baselines plus all saved Model A/B/C checkpoints) once on the unseen test set to generate `confusion_matrix.png`, `roc_curves.png`, `classification_report.csv`, `misclassified_images.csv`, `failure_analysis_top20.csv`, `confusion_pairs.csv`, and `error_analysis_samples.png` (`>= 20` samples) for each model:
 ```bash
 python -m src.evaluate --model models/plant_disease_model.keras --include-baselines
-# Or auto-discover all .keras models under models/:
-python -m src.evaluate --all-models --include-baselines
+# Or auto-discover all .keras models under models/ and export offline demo samples:
+python -m src.evaluate --all-models --include-baselines --export-demo-samples
 ```
 
 ### Step 5: Single-Image Inference CLI
@@ -300,7 +312,7 @@ pytest -v
 ```
 
 ### Step 8: One-Click Full GPU Pipeline (Google Colab T4)
-If running on Windows without local CUDA/TensorFlow support, open [`experiments/notebooks/06_colab_full_pipeline.ipynb`](experiments/notebooks/06_colab_full_pipeline.ipynb) in Google Colab (GPU T4) to run, from a fresh clone: TFDS download and verification, Model A, Model B (frozen ResNet-50), the class-weight ablation with per-class recall, 3-seed Model C (`42, 123, 999`), the hand parameter-count and GradientTape check, one `--all-models --include-baselines` test-set evaluation on the shared split, and inference timing. Epoch caps at the top of the notebook keep each run under 30 minutes on a T4.
+If running on Windows without local CUDA/TensorFlow support, open [`experiments/notebooks/06_colab_full_pipeline.ipynb`](experiments/notebooks/06_colab_full_pipeline.ipynb) in Google Colab (GPU T4) to run, from a fresh clone: dataset download and verification, Model A, Model B (frozen ResNet-50), the class-weight ablation with per-class recall, 3-seed Model C (`42, 123, 999`), the hand parameter-count and GradientTape check, one `--all-models --include-baselines` test-set evaluation on the shared split, and inference timing. Epoch caps at the top of the notebook keep each run under 30 minutes on a T4. With `USE_DRIVE = True` (step 2b) `models/` and `experiments/` live on Google Drive, so a disconnect loses no finished run: Model C continues from the next unfinished seed (`--multi-seed --resume`), and the class-weight and augmentation ablations reuse the step-4 Model A run as their reference (`--reuse-reference A_custom_cnn_final`) instead of training the same configuration again. Step 11 checks `python -m src.utils.reproduce` in a clean runtime.
 
 ### Step 9: Bonus Engineering Tracks (Model Optimization, Cross-Domain PlantDoc & Cloud Deploy)
 - **Model-Size & Latency Optimization (`src/utils/optimize.py`):** Export FP32, Float16, and Dynamic-Range / Calibrated INT8 `.tflite` models and measure disk footprint reduction, ms/image latency, and Macro-F1 retention:
@@ -312,7 +324,7 @@ If running on Windows without local CUDA/TensorFlow support, open [`experiments/
   python data/download_data.py --source plantdoc
   python -m src.evaluate --model models/plant_disease_model.keras --external-dataset data/external/plantdoc
   ```
-- **Public Demo & CI :** Ready for one-click **Streamlit Community Cloud** deploy (`app/app.py` + `.streamlit/config.toml` + `requirements-demo.txt`) and verified on push/PR via GitHub Actions (`.github/workflows/ci.yml` running `unittest` + `pytest`).
+- **Public Demo & CI :** Ready for one-click **Streamlit Community Cloud** deploy (`app/app.py` + `app/requirements.txt` + `.streamlit/config.toml` + `requirements-demo.txt` with optional remote model download via `output.final_model_url` / `PLANTVILLAGE_MODEL_URL`) and verified on push/PR via GitHub Actions (`.github/workflows/ci.yml` running `py_compile`, `hand_counts`, `unittest`, and `pytest`).
 
 ---
 
@@ -335,6 +347,11 @@ If running on Windows without local CUDA/TensorFlow support, open [`experiments/
 | **4. Model Architect** | Nouran Reda Moustafa | 24100658 | Architecture design, hand parameter counts, regularization | `src/models.py`, `report/param_count.md`, `experiments/notebooks/03_model_architect_experiments.ipynb`, `configs/model_b_*.yaml`, `configs/ablation_no_dropout.yaml`, `configs/ablation_units_*.yaml` | Runs architecture width & regularization ablations (Models B & C), writes `tf.GradientTape` step |
 | **5. Experimentation Engineer** | Shahd Emad Eldeen Mossad | 24100568 | Hyperparameter tuning and experiment tracking | `src/utils/experiments.py`, `experiments/`, `experiments/curves/`, `experiments/notebooks/04_hyperparameter_tuning.ipynb` | Runs learning-rate, batch-size, and optimizer studies |
 | **6. Evaluation & Deployment Engineer** | Mohamed Yasser Mohamed | 24100631 | Test-set evaluation, error analysis, inference pipeline, demo app | `src/evaluate.py`, `src/predict.py`, `app/app.py`, `models/README.md`, `tests/test_models_and_pipeline.py` | Produces confusion matrix, OvR ROC-AUC curves, and `>= 20` failure-case error analysis for every model |
+
+---
+
+### AI Usage Statement
+**Use of AI tools.** AI coding assistants were used as help, not as authors. We used Claude Code to audit the repository against the course specification and rubric, to fix a Keras 3 import error in `src/train.py`, to refactor `src/data.py` so that training, the tf.data pipeline and inference share one preprocessing function, to add the `--resume` option for the 3-seed run (`src/train.py`), the `--reuse-reference` option of the ablation runner (`src/utils/experiments.py`) and the Google Drive checkpointing of notebook 06, to write `src/utils/feature_cache.py`, `src/utils/frozen_head.py`, `configs/frozen_head_study.yaml` and `tests/test_frozen_head.py` and launch their runs (`FH_*` in the log), and to draft `src/utils/reproduce.py`, `src/utils/hand_counts.py`, `tests/test_hand_counts.py`, `experiments/notebooks/06_colab_full_pipeline.ipynb`, `experiments/ABLATIONS_AND_CURVES.md` and `report/SPEC_COMPLIANCE.md`. Every file was reviewed, run and tested by its owner, who can explain each line. [Members: add any other tool and where you used it, for example for code completion or for wording the report.] All experiments, numbers and conclusions come from runs logged in `experiments/experiment_log.csv`.
 
 ---
 

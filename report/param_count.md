@@ -29,15 +29,19 @@ Input (224x224x3)
 | `input_image` (InputLayer) | `(None, 224, 224, 3)` | `0` | 0 | 0 | 0 | Yes |
 | `block1_conv` (Conv2D) | `(None, 224, 224, 32)` | `(3 * 3 * 3 + 0) * 32` | 864 | 864 | 0 | Yes |
 | `block1_bn` (BatchNorm) | `(None, 224, 224, 32)` | `4 * 32` | 128 | 64 | 64 | Yes |
+| `block1_relu` (Activation) | `(None, 224, 224, 32)` | `0` | 0 | 0 | 0 | Yes |
 | `block1_pool` (MaxPool2D) | `(None, 112, 112, 32)` | `0` | 0 | 0 | 0 | Yes |
 | `block2_conv` (Conv2D) | `(None, 112, 112, 64)` | `(3 * 3 * 32 + 0) * 64` | 18,432 | 18,432 | 0 | Yes |
 | `block2_bn` (BatchNorm) | `(None, 112, 112, 64)` | `4 * 64` | 256 | 128 | 128 | Yes |
+| `block2_relu` (Activation) | `(None, 112, 112, 64)` | `0` | 0 | 0 | 0 | Yes |
 | `block2_pool` (MaxPool2D) | `(None, 56, 56, 64)` | `0` | 0 | 0 | 0 | Yes |
 | `block3_conv` (Conv2D) | `(None, 56, 56, 128)` | `(3 * 3 * 64 + 0) * 128` | 73,728 | 73,728 | 0 | Yes |
 | `block3_bn` (BatchNorm) | `(None, 56, 56, 128)` | `4 * 128` | 512 | 256 | 256 | Yes |
+| `block3_relu` (Activation) | `(None, 56, 56, 128)` | `0` | 0 | 0 | 0 | Yes |
 | `block3_pool` (MaxPool2D) | `(None, 28, 28, 128)` | `0` | 0 | 0 | 0 | Yes |
 | `block4_conv` (Conv2D) | `(None, 28, 28, 256)` | `(3 * 3 * 128 + 0) * 256` | 294,912 | 294,912 | 0 | Yes |
 | `block4_bn` (BatchNorm) | `(None, 28, 28, 256)` | `4 * 256` | 1,024 | 512 | 512 | Yes |
+| `block4_relu` (Activation) | `(None, 28, 28, 256)` | `0` | 0 | 0 | 0 | Yes |
 | `block4_pool` (MaxPool2D) | `(None, 14, 14, 256)` | `0` | 0 | 0 | 0 | Yes |
 | `global_average_pooling` | `(None, 256)` | `0` | 0 | 0 | 0 | Yes |
 | `classifier_dense` (Dense) | `(None, 512)` | `(256 * 512) + 512` | 131,584 | 131,584 | 0 | Yes |

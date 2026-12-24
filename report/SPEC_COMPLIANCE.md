@@ -9,8 +9,8 @@ Status: ✅ evidence is in the repository · ⏳ needs the Colab run (`experimen
 | Item | Marks | Evidence | Status |
 |---|---:|---|---|
 | 1.1 Problem statement and task | 0.5 | README §1: user (farmers / extension officers), 38-way softmax, input `(224, 224, 3)`, categorical cross-entropy, cost of false negatives | ✅ |
-| 1.2 Primary metric justified | 0.5 | Macro-F1, justified by the 36× imbalance and the cost of missing a disease (README §1) | ✅ name **one** primary metric in the report; per-class recall is secondary |
-| 1.3 EDA checks | 0.5 | `notebooks/01_eda.ipynb`: class distribution, corrupt files (missing data), exact/perceptual duplicates, size outliers, RGB ranges, samples per class | ✅ |
+| 1.2 Primary metric justified | 0.5 | Macro-F1, justified by the 36× imbalance and the cost of missing a disease (README §1, `01_eda.ipynb`); per-class recall is secondary | ✅ |
+| 1.3 EDA checks | 0.5 | `notebooks/01_eda.ipynb`: class distribution, corrupt files (missing data), exact/perceptual duplicates, size outliers, RGB ranges & correlations, samples per class | ✅ |
 | 1.4 Findings linked to decisions | 0.5 | `01_eda.ipynb` §9, finding → decision table | ✅ |
 
 ## 2. Data engineering and baselines (2)
@@ -46,7 +46,7 @@ Status: ✅ evidence is in the repository · ⏳ needs the Colab run (`experimen
 | Item | Marks | Evidence | Status |
 |---|---:|---|---|
 | 5.1 Full metric set on the test set | 1 | `src/evaluate.py`: accuracy, CM, per-class P/R/F1, macro-F1, OvR ROC-AUC for the final model **and** baselines on the same `test.csv` | ⏳ step 8 |
-| 5.2 Failure analysis (20 samples) | 0.5 | `misclassified_images.csv` (probabilities, margin, category), `error_analysis_samples.png` | ✅ for VGG16, ⏳ redo for the final model |
+| 5.2 Failure analysis (20 samples) | 0.5 | `misclassified_images.csv` & `failure_analysis_top20.csv` (probabilities, margin, category, `failure_reason`), `error_analysis_samples.png` | ✅ for VGG16, ⏳ redo for the final model |
 | 5.3 Main confusion and one fix | 0.5 | `test_metrics.json → most_common_confusion.proposed_fix` | ✅ |
 
 ## 6. Code quality and reproducibility (2)
@@ -54,7 +54,7 @@ Status: ✅ evidence is in the repository · ⏳ needs the Colab run (`experimen
 | Item | Marks | Evidence | Status |
 |---|---:|---|---|
 | 6.1 Modular repository | 0.5 | Exact §6.1 tree (`src/` five core files + `src/utils/`, `notebooks/` two files, one YAML per run; enforced by `test_layout_matches_course_specification`); notebooks import from `src/` (tested); docstrings (tested); **one preprocessing function** `src.data.preprocess_pil_image` used by training (`DataFrameImageSequence`), the tf.data pipeline (`create_dataset`), baselines, evaluation and `src.predict`; `src/train.py` resolves every config path against the repo root (`src.utils.config.project_path`) | ✅ |
-| 6.2 README commands and reproduction | 0.5 | Pinned `requirements.txt`; fixed seeds; **`python -m src.utils.reproduce`** fetches data + released model and prints MATCH per metric without retraining. Fixed: `src/train.py` crashed under the pinned Keras 3 (`from tensorflow.keras.callbacks import` → `tf.keras.callbacks`) | ✍️ upload the final model as a release asset and set `output.final_model_url`; time the command once in a fresh Colab |
+| 6.2 README commands and reproduction | 0.5 | Pinned `requirements.txt`; fixed seeds; **`python -m src.utils.reproduce`** fetches data + released model and prints MATCH per metric without retraining. Fixed: `src/train.py` crashed under the pinned Keras 3 (`from tensorflow.keras.callbacks import` → `tf.keras.callbacks`) | ✍️ upload the final model as a release asset and set `output.final_model_url`; time the command once in a fresh Colab (notebook 06 step 11). `reproduce` now downloads from `data.source` (TFDS), the same files the final run used; it downloaded from GitHub before, which gives a different split |
 | 6.3 Commit history | 0.5 | Six members with commits; PRs #10–#16 | ✍️ every member commits their part of this update from their own account, through a PR reviewed by someone else |
 | 6.4 Inference pipeline | 0.5 | `src/predict.py` (raw image → same preprocessing → class + confidence, latency, size); `models/class_names.json`, `preprocessing_config.json` | ⏳ needs the saved final model |
 
@@ -65,7 +65,7 @@ Status: ✅ evidence is in the repository · ⏳ needs the Colab run (`experimen
 | 7.1 Structure and length | 0.5 | 10-page IEEE PDF with the ten sections | ✅ check that references are outside the 8–10 pages |
 | 7.2 Figures and tables | 0.5 | Numbered figures and tables | ✍️ check every one is discussed in the text |
 | 7.3 Numbers match the repository | 0.5 | | ✍️ `report/REPORT_UPDATES.md` §2 |
-| 7.4 Contributions, sources, AI use | 0.5 | Contribution table (Table IX), references | ✍️ **AI-use statement missing**: `REPORT_UPDATES.md` §1 |
+| 7.4 Contributions, sources, AI use | 0.5 | Contribution table (Table IX), references | ✍️ AI-use statement written (README §6 and `report/README.md`); each member checks it for their part, then it goes into the PDF (`REPORT_UPDATES.md` §1) |
 
 ## 8. Presentation and live demo (1)
 
@@ -82,10 +82,10 @@ Each member opens their own file without help and explains why each choice was m
 
 | Track | Evidence | Status |
 |---|---|---|
-| Unit tests with CI | `.github/workflows/ci.yml`, unittest + pytest | ✅ |
-| Model size and speed optimisation | `src/utils/optimize.py` (TFLite FP32 / FP16 / INT8) | ⏳ run on the final model and report the measured numbers |
-| Second dataset | `--external-dataset data/external/plantdoc` | ⏳ run once and report |
-| Deployed public demo | Streamlit Cloud config | ✍️ deploy and put the link in the README |
+| Unit tests with CI | `.github/workflows/ci.yml`, `py_compile`, `hand_counts`, unittest + pytest | ✅ |
+| Model size and speed optimisation | `src/utils/optimize.py` (TFLite FP32 / FP16 / INT8, integrated in `06_colab_full_pipeline.ipynb` Step 9b) | ⏳ run on the final model and report the measured numbers |
+| Second dataset | `--external-dataset data/external/plantdoc` (integrated in `06_colab_full_pipeline.ipynb` Step 9c) | ⏳ run once and report |
+| Deployed public demo | `app/app.py` (3-tab UI + optional remote model bootstrap), `app/requirements.txt`, `.streamlit/config.toml` | ✍️ deploy and put the link in the README |
 
 ## Work packages per member (spec §4 and proposal §6)
 
@@ -118,8 +118,8 @@ Each member opens their own file without help and explains why each choice was m
 
 ## Order of work
 
-1. Run `experiments/notebooks/06_colab_full_pipeline.ipynb` once on a T4 (steps 1–10).
+1. Run `experiments/notebooks/06_colab_full_pipeline.ipynb` once on a T4 (steps 1–10), with `USE_DRIVE = True` so a disconnect loses nothing (Model C resumes with `--resume`; the ablations reuse the step-4 Model A run with `--reuse-reference`).
 2. Commit its outputs (`experiments/`, curves, evaluation) from the owners' accounts; release the final model; set `final_model_url`.
 3. Apply `report/REPORT_UPDATES.md`; regenerate the report and slides.
-4. Run `python -m src.utils.reproduce` in a fresh Colab and check that it prints MATCH.
+4. Run `python -m src.utils.reproduce` in a fresh Colab (notebook 06 step 11) and check that it prints MATCH.
 5. Tag `v1.0`.

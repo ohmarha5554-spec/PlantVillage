@@ -32,6 +32,9 @@ wheels/
 data/raw/
 data/processed/
 data/external/
+/repo/
+_plantvillage_clone/
+_plantdoc_clone/
 *.zip
 plantvillage_colab_outputs.zip
 *.tar.gz

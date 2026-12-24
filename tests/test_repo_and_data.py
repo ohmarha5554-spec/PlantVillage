@@ -144,8 +144,9 @@ class TestRepositoryIntegrity(unittest.TestCase):
         self.assertEqual(writers, {"default_config", "model_c_finetune"})
 
     def test_requirements_pinned_exact_versions(self):
-        for req_name in ("requirements.txt", "requirements-demo.txt"):
+        for req_name in ("requirements.txt", "requirements-demo.txt", "app/requirements.txt"):
             req_path = REPO_ROOT / req_name
+            self.assertTrue(req_path.exists(), f"Missing requirements file: {req_name}")
             lines = [
                 raw.split("#", 1)[0].strip()
                 for raw in req_path.read_text(encoding="utf-8").splitlines()
@@ -288,7 +289,11 @@ class TestRepositoryIntegrity(unittest.TestCase):
                 eval_dir = tmp_root / "experiments" / "evaluation" / "model_c"
                 eval_dir.mkdir(parents=True)
                 (tmp_root / "models" / "optimized").mkdir(parents=True)
+                (tmp_root / "models" / "checkpoints").mkdir(parents=True)
+                (tmp_root / "models" / "studies").mkdir(parents=True)
                 (tmp_root / "models" / "model_c.keras").write_bytes(b"k")
+                (tmp_root / "models" / "checkpoints" / "tmp_best.keras").write_bytes(b"c")
+                (tmp_root / "models" / "studies" / "abl.keras").write_bytes(b"s")
                 (tmp_root / "models" / "optimized" / "model_c_fp16.tflite").write_bytes(b"t")
                 (eval_dir / "test_metrics.json").write_text(
                     json.dumps({"model": "Model C Test", "macro_f1": 0.95, "accuracy": 0.96, "macro_auc": 0.99, "micro_auc": None}),
@@ -297,14 +302,16 @@ class TestRepositoryIntegrity(unittest.TestCase):
                 with open(eval_dir / "misclassified_images.csv", "w", newline="", encoding="utf-8") as f:
                     writer = csv.DictWriter(
                         f,
-                        fieldnames=["filepath", "true_class", "predicted_class", "failure_category"],
+                        fieldnames=["filepath", "demo_filepath", "true_class", "predicted_class", "failure_category", "failure_reason"],
                     )
                     writer.writeheader()
                     writer.writerow({
-                        "filepath": str(img_path),
+                        "filepath": "missing/raw/path.png",
+                        "demo_filepath": str(img_path),
                         "true_class": "Tomato___Early_blight",
                         "predicted_class": "Tomato___Late_blight",
                         "failure_category": "Same-crop disease confusion",
+                        "failure_reason": "Overlapping lesions",
                     })
 
                 orig_root = app_module.PROJECT_ROOT
@@ -320,6 +327,7 @@ class TestRepositoryIntegrity(unittest.TestCase):
                 self.assertEqual(cases[0]["model_tag"], "model_c")
                 self.assertEqual(cases[0]["true_class"], "Tomato___Early_blight")
                 self.assertEqual(cases[0]["predicted_class"], "Tomato___Late_blight")
+                self.assertEqual(cases[0]["failure_reason"], "Overlapping lesions")
                 self.assertEqual(sorted(p.suffix for p in discovered_models), [".keras", ".tflite"])
                 self.assertEqual(list(discovered_evals.keys()), ["Model C Test"])
         finally:
@@ -586,6 +594,162 @@ class TestDataPipelineAndLeakage(unittest.TestCase):
                 logged = list(csv.DictReader(handle))
             self.assertEqual(len(logged), 2)
             self.assertEqual({r["author"] for r in logged}, {"Khaled Mohamed Ahmed"})
+
+    def test_corrupted_duplicates_and_image_properties(self):
+        from src.data import (
+            analyze_image_properties,
+            find_corrupted_images,
+            find_duplicates,
+            scan_and_catalog_dataset,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cls_dir = root / "Apple___healthy"
+            cls_dir.mkdir(parents=True)
+            img_arr = np.full((32, 32, 3), 120, dtype=np.uint8)
+            Image.fromarray(img_arr).save(cls_dir / "a.png")
+            Image.fromarray(img_arr).save(cls_dir / "b_dup.png")
+            (cls_dir / "corrupt.jpg").write_bytes(b"corrupted-bytes")
+
+            corrupted = find_corrupted_images(root)
+            self.assertEqual(len(corrupted), 1)
+            dups, skip = find_duplicates(root)
+            self.assertEqual(len(dups), 1)
+            self.assertEqual(len(skip), 1)
+
+            df = scan_and_catalog_dataset(root, skip_corrupted=True, skip_exact_duplicates=True)
+            self.assertEqual(len(df), 1)
+            props = analyze_image_properties(df, max_samples=5, random_state=42)
+            self.assertEqual(len(props), 1)
+            self.assertEqual(int(props.iloc[0]["width"]), 32)
+
+    @unittest.skipUnless(HAS_PANDAS and HAS_SKLEARN, "pandas and scikit-learn are required")
+    def test_multi_seed_resume_loads_finished_seeds(self):
+        """--multi-seed --resume loads finished seeds and still picks the best one by validation macro-F1."""
+        from src.train import run_multi_seed_training
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            seed_dir = tmp_path / "ckpt" / "seeds"
+            exp_dir = tmp_path / "experiments"
+            seed_dir.mkdir(parents=True)
+            exp_dir.mkdir()
+            config = {
+                "experiment_name": "exp",
+                "seeds": [1, 2],
+                "output": {
+                    "checkpoints_dir": str(tmp_path / "ckpt"),
+                    "experiments_log_path": str(exp_dir / "experiment_log.csv"),
+                },
+            }
+            for seed, f1 in ((1, 0.80), (2, 0.90)):
+                model_file = seed_dir / f"exp_seed{seed}.keras"
+                model_file.write_bytes(f"model{seed}".encode())
+                (exp_dir / f"exp_seed{seed}_result.json").write_text(
+                    json.dumps({"seed": seed, "model_path": str(model_file), "val_macro_f1": f1,
+                                "val_loss": 0.1, "val_accuracy": f1}),
+                    encoding="utf-8",
+                )
+            final_model = tmp_path / "final.keras"
+            summary = run_multi_seed_training(config, final_model_path=final_model, resume=True)
+
+            self.assertEqual(summary["best_seed"], 2)
+            self.assertEqual(final_model.read_bytes(), b"model2")
+            self.assertAlmostEqual(summary["val_macro_f1_mean"], 0.85)
+            self.assertAlmostEqual(summary["val_macro_f1_std"], 0.05)
+            self.assertTrue((exp_dir / "exp_multiseed_summary.json").is_file())
+
+    @unittest.skipUnless(HAS_PANDAS and HAS_SKLEARN, "pandas and scikit-learn are required")
+    def test_ablation_reuses_logged_model_a_reference(self):
+        """--reuse-reference reads the Model A run from the log and its files instead of training it again."""
+        import pandas as pd
+
+        from src.train import append_experiment_log
+        from src.utils.experiments import CONFIG_STUDIES, REFERENCE_CONFIG, _load_logged_reference_run
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            log_csv = tmp_path / "experiment_log.csv"
+            config = {"experiment_name": REFERENCE_CONFIG, "output": {"experiments_log_path": str(log_csv)}}
+            append_experiment_log(
+                {"run_id": "A_final", "author": "Khaled Mohamed Ahmed", "random_seed": 42, "augmentation": True,
+                 "class_weights": True, "epochs": 2, "parameters": 10, "training_time_sec": 5.0,
+                 "train_loss": 1.0, "train_acc": 0.5, "val_loss": 0.9, "val_acc": 0.6, "val_macro_f1": 0.55},
+                log_path=log_csv,
+            )
+            pd.DataFrame({"epoch": [0, 1], "loss": [2.0, 1.0], "accuracy": [0.3, 0.5],
+                          "val_loss": [1.5, 0.9], "val_accuracy": [0.4, 0.6]}).to_csv(
+                tmp_path / f"{REFERENCE_CONFIG}_seed42_epochs.csv", index=False)
+            pd.DataFrame({"class_name": ["a"], "recall": [0.5], "support": [3]}).to_csv(
+                tmp_path / f"{REFERENCE_CONFIG}_seed42_per_class_val.csv", index=False)
+
+            reference = next(r for r in CONFIG_STUDIES["class_weights"].runs if r.config == REFERENCE_CONFIG)
+            result = _load_logged_reference_run(reference, config, "A_final")
+
+            self.assertEqual(result["run_id"], reference.run_id)
+            self.assertAlmostEqual(result["val_macro_f1"], 0.55)
+            self.assertEqual(result["history"]["val_loss"], [1.5, 0.9])
+            logged = pd.read_csv(log_csv)
+            self.assertEqual(list(logged["run_id"]), ["A_final", reference.run_id])
+            self.assertEqual(logged.iloc[-1]["author"], "Khaled Mohamed Ahmed")
+            self.assertIn("reuses run A_final", logged.iloc[-1]["notes"])
+
+            with self.assertRaises(RuntimeError):
+                _load_logged_reference_run(reference, config, "NOT_LOGGED")
+            pd.DataFrame({"epoch": [0], "loss": [2.0]}).to_csv(
+                tmp_path / f"{REFERENCE_CONFIG}_seed42_epochs.csv", index=False)
+            with self.assertRaises(RuntimeError):  # epoch file from another run
+                _load_logged_reference_run(reference, config, "A_final")
+
+    def test_reproduce_helpers_and_train_overrides(self):
+        from src.train import EXPERIMENT_LOG_COLUMNS, _apply_cli_overrides, _build_arg_parser, append_experiment_log
+        from src.utils.reproduce import compare_with_reference, ensure_model
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            ref_path = tmp_path / "test_metrics.json"
+            ref_path.write_text(
+                json.dumps({"accuracy": 0.95, "macro_f1": 0.94, "macro_precision": 0.93, "macro_recall": 0.94, "macro_auc": 0.99}),
+                encoding="utf-8",
+            )
+            self.assertTrue(
+                compare_with_reference(
+                    {"accuracy": 0.9504, "macro_f1": 0.9401, "macro_precision": 0.93, "macro_recall": 0.94, "macro_auc": 0.99},
+                    ref_path,
+                )
+            )
+            self.assertFalse(
+                compare_with_reference(
+                    {"accuracy": 0.80, "macro_f1": 0.94, "macro_precision": 0.93, "macro_recall": 0.94, "macro_auc": 0.99},
+                    ref_path,
+                )
+            )
+            with self.assertRaises(FileNotFoundError):
+                ensure_model(tmp_path / "missing.keras", "")
+
+            log_csv = tmp_path / "experiment_log.csv"
+            append_experiment_log({"run_id": "TEST_1", "author": "Omar Hany Adel", "val_macro_f1": 0.91}, log_path=log_csv)
+            with open(log_csv, "r", encoding="utf-8") as handle:
+                reader = csv.DictReader(handle)
+                self.assertEqual(reader.fieldnames, EXPERIMENT_LOG_COLUMNS)
+                rows = list(reader)
+            self.assertEqual(rows[0]["run_id"], "TEST_1")
+
+        args = _build_arg_parser().parse_args([
+            "--learning-rate", "0.0005",
+            "--batch-size", "16",
+            "--optimizer", "sgd_momentum",
+            "--epochs", "4",
+            "--no-augment",
+            "--no-class-weights",
+        ])
+        cfg = _apply_cli_overrides({"data": {}, "model": {}, "training": {}}, args)
+        self.assertEqual(cfg["training"]["learning_rate"], 0.0005)
+        self.assertEqual(cfg["training"]["batch_size"], 16)
+        self.assertEqual(cfg["training"]["optimizer"], "sgd_momentum")
+        self.assertFalse(cfg["data"]["augmentation"]["enable"])
+        self.assertFalse(cfg["data"]["use_class_weights"])
 
 
 if __name__ == "__main__":

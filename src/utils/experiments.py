@@ -54,6 +54,7 @@ from src.utils.config import (
     load_yaml,
     project_path,
     resolve_default_author,
+    resolve_raw_dir,
 )
 from src.train import (
     append_experiment_log,
@@ -134,22 +135,38 @@ CONFIG_STUDIES: Dict[str, StudySpec] = {
         "Dense Units Architecture Comparison",
         "architecture_units",
     ),
-    "augmentation": StudySpec((
-        RunSpec("ABL_REF_MODEL_A", "model_a_custom_cnn", "Ablation reference: Model A with augmentation"),
-        RunSpec("ABL_AUG_OFF", "ablation_no_augmentation", "Ablation: no data augmentation"),
-    )),
-    "class_weights": StudySpec((
-        RunSpec("ABL_REF_MODEL_A", "model_a_custom_cnn", "Ablation reference: Model A with class weights"),
-        RunSpec("ABL_CW_OFF", "ablation_no_class_weights", "Ablation: no class weights"),
-    )),
-    "dropout": StudySpec((
-        RunSpec("ABL_DROP_ON", "model_b_transfer", "Ablation reference: Model B with dropout=0.5"),
-        RunSpec("ABL_DROP_OFF", "ablation_no_dropout", "Ablation: no dropout (p=0.0)"),
-    )),
-    "transfer": StudySpec((
-        RunSpec("ABL_MODEL_B_FROZEN", "model_b_transfer", "Ablation: frozen ResNet50 base"),
-        RunSpec("ABL_MODEL_C_FINETUNE", "model_c_finetune", "Ablation: fine-tuned top-25 ResNet50"),
-    )),
+    "augmentation": StudySpec(
+        (
+            RunSpec("ABL_REF_MODEL_A", "model_a_custom_cnn", "Augmentation ON (Model A)"),
+            RunSpec("ABL_AUG_OFF", "ablation_no_augmentation", "Augmentation OFF"),
+        ),
+        "Augmentation Ablation",
+        "ablation_augmentation",
+    ),
+    "class_weights": StudySpec(
+        (
+            RunSpec("ABL_REF_MODEL_A", "model_a_custom_cnn", "Class Weights ON (Model A)"),
+            RunSpec("ABL_CW_OFF", "ablation_no_class_weights", "Class Weights OFF"),
+        ),
+        "Class Weights Ablation",
+        "ablation_class_weights",
+    ),
+    "dropout": StudySpec(
+        (
+            RunSpec("ABL_DROP_ON", "model_b_transfer", "Dropout 0.5 (Model B)"),
+            RunSpec("ABL_DROP_OFF", "ablation_no_dropout", "Dropout 0.0"),
+        ),
+        "Dropout Regularization Ablation",
+        "ablation_dropout",
+    ),
+    "transfer": StudySpec(
+        (
+            RunSpec("ABL_MODEL_B_FROZEN", "model_b_transfer", "Frozen ResNet-50 (Model B)"),
+            RunSpec("ABL_MODEL_C_FINETUNE", "model_c_finetune", "Fine-tuned ResNet-50 (Model C)"),
+        ),
+        "Frozen vs Fine-Tuned Transfer Ablation",
+        "ablation_transfer",
+    ),
     "model_a": StudySpec((
         RunSpec("MODEL_A_CNN", "model_a_custom_cnn", "Model A Custom 4-block CNN (scratch)"),
     )),
@@ -209,6 +226,31 @@ def _load_run_config(
     return cfg
 
 
+def _plot_class_weight_recall(merged: pd.DataFrame, out_path: Path, top_n: int = 12) -> Path:
+    """Plots per-class validation recall with vs. without class weights for the rarest classes."""
+    subset = merged.head(min(top_n, len(merged))).copy()
+    labels = [name.replace("___", "\n")[:34] for name in subset["class_name"].astype(str)]
+    x = range(len(subset))
+    width = 0.38
+
+    fig, ax = plt.subplots(figsize=(max(10, 0.95 * len(subset)), 5.4))
+    ax.bar([i - width / 2 for i in x], subset["recall_with_cw"], width=width, label="With Class Weights", color="#2e7d32")
+    ax.bar([i + width / 2 for i in x], subset["recall_no_cw"], width=width, label="Without Class Weights", color="#c62828", alpha=0.85)
+    ax.set_xticks(list(x))
+    ax.set_xticklabels(labels, rotation=32, ha="right", fontsize=8)
+    ax.set_ylim(0.0, 1.08)
+    ax.set_ylabel("Validation Recall")
+    ax.set_title("Effect of Balanced Class Weights on Rarest Classes (Per-Class Recall)", fontsize=12, fontweight="bold")
+    ax.grid(axis="y", linestyle="--", alpha=0.45)
+    ax.legend()
+    plt.tight_layout()
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    plt.savefig(out_path, dpi=220)
+    plt.close(fig)
+    print(f"Saved per-class recall comparison chart to {out_path}")
+    return out_path
+
+
 def _save_class_weight_recall_table(
     per_class_paths: Dict[str, str],
     with_cw_id: str,
@@ -230,20 +272,120 @@ def _save_class_weight_recall_table(
     recall_cmp_path.parent.mkdir(parents=True, exist_ok=True)
     merged.to_csv(recall_cmp_path, index=False)
     print(f"Saved per-class recall comparison to {recall_cmp_path}")
+    _plot_class_weight_recall(merged, CURVES_DIR / "class_weights_per_class_recall.png")
     return recall_cmp_path
+
+
+REFERENCE_CONFIG = "model_a_custom_cnn"
+
+
+def _load_logged_reference_run(
+    run: RunSpec,
+    cfg: Dict[str, Any],
+    source_run_id: str,
+    seed: int = 42,
+) -> Dict[str, Any]:
+    """
+    Returns the result of an earlier logged run of the same config and seed instead of retraining it.
+
+    Used for the Model A reference of the class-weight and augmentation ablations: notebook 06 step 4
+    already trains configs/model_a_custom_cnn.yaml with seed 42, and train_single_run wrote its
+    per-epoch history and per-class validation table to experiments/. Training the identical run
+    again would only cost GPU time. A copy of the logged row is added under the ablation's run_id,
+    keeping the original author, with a note saying which run it reuses.
+    """
+    log_path = project_path(cfg.get("output", {}).get("experiments_log_path", "experiments/experiment_log.csv"))
+    exp_name = cfg.get("experiment_name", "experiment")
+    epochs_csv = log_path.parent / f"{exp_name}_seed{seed}_epochs.csv"
+    per_class_csv = log_path.parent / f"{exp_name}_seed{seed}_per_class_val.csv"
+
+    log_df = pd.read_csv(log_path) if log_path.is_file() else pd.DataFrame()
+    rows = log_df[log_df["run_id"].astype(str) == source_run_id] if "run_id" in log_df.columns else log_df
+    problems = []
+    if rows.empty:
+        problems.append(f"run_id '{source_run_id}' is not in {log_path}")
+    for needed in (epochs_csv, per_class_csv):
+        if not needed.is_file():
+            problems.append(f"{needed} is missing")
+    if not problems:
+        row = rows.iloc[-1]
+        if int(row["random_seed"]) != seed:
+            problems.append(f"'{source_run_id}' used seed {row['random_seed']}, the ablation uses {seed}")
+        for flag in ("augmentation", "class_weights"):
+            if str(row[flag]).strip().lower() != "true":
+                problems.append(f"'{source_run_id}' was logged with {flag}={row[flag]}, the reference needs True")
+        epoch_rows = len(pd.read_csv(epochs_csv))
+        if epoch_rows != int(row["epochs"]):
+            problems.append(
+                f"{epochs_csv} has {epoch_rows} epochs but '{source_run_id}' logged {row['epochs']}: "
+                "the files belong to another run"
+            )
+    if problems:
+        raise RuntimeError(
+            "Cannot reuse the reference run: " + "; ".join(problems)
+            + ". Train it first (notebook 06 step 4) or drop --reuse-reference."
+        )
+
+    history_df = pd.read_csv(epochs_csv)
+    history = {
+        col: history_df[col].astype(float).tolist()
+        for col in ("loss", "accuracy", "val_loss", "val_accuracy")
+        if col in history_df.columns
+    }
+    logged = {key: ("" if pd.isna(value) else value) for key, value in row.to_dict().items()}
+    logged["run_id"] = run.run_id
+    logged["date"] = date.today().isoformat()
+    logged["notes"] = f"{run.note}; reuses run {source_run_id} (same config and seed 42, not retrained)"
+    append_experiment_log(logged, log_path=log_path)
+    print(f"Reusing logged run '{source_run_id}' as '{run.run_id}' (no retraining).")
+
+    return {
+        "run_id": run.run_id,
+        "seed": seed,
+        "model_path": "",
+        "parameters": int(row["parameters"]),
+        "training_time_sec": float(row["training_time_sec"]),
+        "train_loss": float(row["train_loss"]),
+        "train_accuracy": float(row["train_acc"]),
+        "val_loss": float(row["val_loss"]),
+        "val_accuracy": float(row["val_acc"]),
+        "val_macro_f1": float(row["val_macro_f1"]),
+        "per_class_val_csv": str(per_class_csv),
+        "history": history,
+        "reused_from": source_run_id,
+    }
 
 
 def _run_specs(
     default_cfg: Dict[str, Any],
     runs: Sequence[Tuple[RunSpec, str]],
     epochs_override: Optional[int] = None,
+    isolate_checkpoints: bool = True,
+    reuse_reference: Optional[str] = None,
 ) -> Tuple[pd.DataFrame, Dict[str, Dict[str, list]]]:
-    """Trains each (run, author) pair on the dev split; returns result rows and histories by note."""
+    """
+    Trains each (run, author) pair on the dev split; returns result rows and histories by note.
+    With reuse_reference=<run_id>, the Model A reference run is read from that logged run instead.
+    """
     results: List[Dict[str, Any]] = []
     histories: Dict[str, Dict[str, list]] = {}
+    studies_dir = project_path("models/studies")
     for run, author in runs:
         cfg = _load_run_config(default_cfg, run.config, epochs_override)
-        res = train_single_run(cfg, seed=42, author=author, run_id=run.run_id, notes=run.note)
+        if reuse_reference and run.config == REFERENCE_CONFIG:
+            res = _load_logged_reference_run(run, cfg, reuse_reference)
+            histories[run.note] = res["history"]
+            results.append(_trim_result(res))
+            continue
+        override_path = (studies_dir / f"{run.run_id.lower()}_{run.config}.keras") if isolate_checkpoints else None
+        res = train_single_run(
+            cfg,
+            seed=42,
+            author=author,
+            run_id=run.run_id,
+            notes=run.note,
+            final_model_override=override_path,
+        )
         histories[run.note] = res["history"]
         results.append(_trim_result(res))
 
@@ -257,12 +399,18 @@ def run_config_study(
     default_cfg: Dict[str, Any],
     author: Optional[str] = None,
     epochs_override: Optional[int] = None,
+    isolate_checkpoints: bool = True,
+    reuse_reference: Optional[str] = None,
 ) -> pd.DataFrame:
     """Runs every configuration of one study in CONFIG_STUDIES and saves its comparison plot."""
     spec = CONFIG_STUDIES[study]
     effective_author = resolve_default_author(study, author)
     df, histories = _run_specs(
-        default_cfg, [(run, effective_author) for run in spec.runs], epochs_override
+        default_cfg,
+        [(run, effective_author) for run in spec.runs],
+        epochs_override,
+        isolate_checkpoints=isolate_checkpoints,
+        reuse_reference=reuse_reference,
     )
     if spec.plot_title and spec.plot_prefix:
         plot_comparison_curves(histories, spec.plot_title, spec.plot_prefix)
@@ -277,7 +425,13 @@ def run_model_a_study(
     """Trains Custom 4-block CNN (Model A) from scratch and compares it against both baselines."""
     from src.utils.baselines import run_baselines
 
-    df = run_config_study("model_a", default_cfg, author=author, epochs_override=epochs_override)
+    df = run_config_study(
+        "model_a",
+        default_cfg,
+        author=author,
+        epochs_override=epochs_override,
+        isolate_checkpoints=False,
+    )
 
     if not df.empty and "model_path" in df.columns:
         model_path = Path(str(df.iloc[0]["model_path"]))
@@ -310,7 +464,7 @@ def run_baselines_study(
 
     effective_author = resolve_default_author("baselines", author)
     data_cfg = default_cfg.get("data", {})
-    raw_dir = project_path(data_cfg.get("raw_dir", "data/raw/plantvillage"))
+    raw_dir = resolve_raw_dir(data_cfg.get("raw_dir"))
     processed_dir = project_path(data_cfg.get("processed_dir", "data/processed"))
     train_csv = processed_dir / "train.csv"
     val_csv = processed_dir / "val.csv"
@@ -443,13 +597,16 @@ def run_ablation_suite(
     default_cfg: Dict[str, Any],
     epochs_override: Optional[int] = None,
     author: Optional[str] = None,
+    reuse_reference: Optional[str] = None,
 ) -> pd.DataFrame:
     """Runs all four controlled ablations, training each distinct config once, and saves a summary."""
     runs: Dict[str, Tuple[RunSpec, str]] = {}
     for study in ABLATION_SUITE:
         for run in CONFIG_STUDIES[study].runs:
             runs.setdefault(run.config, (run, resolve_default_author(study, author)))
-    summary_df, _ = _run_specs(default_cfg, list(runs.values()), epochs_override)
+    summary_df, _ = _run_specs(
+        default_cfg, list(runs.values()), epochs_override, reuse_reference=reuse_reference
+    )
 
     out_csv = PROJECT_ROOT / "experiments" / "ablation_summary.csv"
     out_csv.parent.mkdir(parents=True, exist_ok=True)
@@ -465,6 +622,7 @@ def run_study(
     epochs_override: Optional[int] = None,
     data_dir: Optional[str] = None,
     data_zip: Optional[str] = None,
+    reuse_reference: Optional[str] = None,
 ) -> Any:
     """Dispatches a named development study under the requesting team member's name."""
     default_cfg = load_yaml(project_path(base_config_path))
@@ -499,9 +657,13 @@ def run_study(
         "tuning": run_tuning_suite,
         "ablations": run_ablation_suite,
     }
+    if reuse_reference and study not in ("augmentation", "class_weights", "ablations"):
+        raise ValueError("--reuse-reference applies only to the augmentation, class_weights and ablations studies.")
+    if study == "ablations":
+        return run_ablation_suite(default_cfg, reuse_reference=reuse_reference, **options)
     if study in composite_studies:
         return composite_studies[study](default_cfg, **options)
-    return run_config_study(study, default_cfg, **options)
+    return run_config_study(study, default_cfg, reuse_reference=reuse_reference, **options)
 
 
 def _build_arg_parser() -> argparse.ArgumentParser:
@@ -545,6 +707,17 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         default=None,
         help="Path to local PlantVillage/Mendeley .zip archive (e.g. Plant_leaf_diseases_dataset_with_augmentation.zip).",
     )
+    parser.add_argument(
+        "--reuse-reference",
+        type=str,
+        default=None,
+        metavar="RUN_ID",
+        help=(
+            "augmentation / class_weights / ablations only: take the Model A reference (configs/model_a_custom_cnn.yaml, "
+            "seed 42) from this already-logged run, e.g. A_custom_cnn_final, instead of training it again. "
+            "Pass the same --epochs that run used."
+        ),
+    )
     return parser
 
 
@@ -559,6 +732,7 @@ def main() -> None:
         epochs_override=args.epochs,
         data_dir=args.data_dir,
         data_zip=args.data_zip,
+        reuse_reference=args.reuse_reference,
     )
 
 

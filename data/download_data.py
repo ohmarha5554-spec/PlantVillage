@@ -170,7 +170,14 @@ def download_github(dest_dir: Path) -> None:
             ["git", "-C", str(clone_dir), "-c", "core.longpaths=true", "sparse-checkout", "set", "raw/color"],
             check=True,
         )
-        shutil.copy2(clone_dir / "leaf-map.json", dest_dir / LEAF_MAP_NAME)
+        leaf_map_src = clone_dir / LEAF_MAP_NAME
+        if not leaf_map_src.is_file():
+            subprocess.run(
+                ["git", "-C", str(clone_dir), "checkout", "HEAD", "--", LEAF_MAP_NAME],
+                check=False,
+            )
+        if leaf_map_src.is_file():
+            shutil.copy2(leaf_map_src, dest_dir / LEAF_MAP_NAME)
         total = _install_color_images(clone_dir / "raw" / "color", dest_dir)
     finally:
         _remove_clone(clone_dir)
@@ -250,8 +257,7 @@ def download_plantdoc(dest_dir: Path = Path("data/external/plantdoc")) -> Path:
 
     repo_url = "https://github.com/pratikkayal/PlantDoc-Dataset.git"
     staging = dest_dir.parent / "_plantdoc_clone"
-    if staging.exists():
-        shutil.rmtree(staging, ignore_errors=True)
+    _remove_clone(staging)
     print(f"Cloning PlantDoc field evaluation dataset from {repo_url}...")
     try:
         subprocess.run(["git", "clone", "--depth", "1", repo_url, str(staging)], check=True)
@@ -259,11 +265,11 @@ def download_plantdoc(dest_dir: Path = Path("data/external/plantdoc")) -> Path:
             src_sub = staging / sub_name
             if src_sub.is_dir():
                 _merge_move_dir(src_sub, dest_dir / sub_name)
-        shutil.rmtree(staging, ignore_errors=True)
         print(f"PlantDoc dataset ready at {dest_dir}")
     except Exception as exc:
-        shutil.rmtree(staging, ignore_errors=True)
         print(f"PlantDoc download unavailable ({exc}). Place PlantDoc under {dest_dir} manually.", file=sys.stderr)
+    finally:
+        _remove_clone(staging)
     return dest_dir
 
 

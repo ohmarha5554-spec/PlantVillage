@@ -31,7 +31,7 @@ _REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from src.utils.config import EXPERIMENT_LOG_PATH, load_experiment_config, project_path
+from src.utils.config import EXPERIMENT_LOG_PATH, load_experiment_config, project_path, resolve_raw_dir
 from src.data import (
     calculate_class_weights,
     get_data_generators,
@@ -82,17 +82,36 @@ def manual_gradient_tape_step(model, optimizer, loss_fn, x_batch, y_batch) -> fl
     return float(manual_train_step(model, x_batch, y_batch, optimizer, loss_fn))
 
 
-def append_experiment_log(row: Dict[str, Any], log_path: Path = EXPERIMENT_LOG_PATH) -> None:
-    """Appends a single experiment summary record to the unified experiment CSV table."""
-    log_path.parent.mkdir(parents=True, exist_ok=True)
-    write_header = not log_path.exists() or log_path.stat().st_size == 0
-
-    sanitized = {col: row.get(col, "") for col in EXPERIMENT_LOG_COLUMNS}
+def _append_log_rows(rows: List[Dict[str, Any]], log_path: Path) -> None:
+    """Appends rows to a CSV with the experiment-log columns, writing the header for a new file."""
     with open(log_path, "a", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=EXPERIMENT_LOG_COLUMNS)
-        if write_header:
+        if log_path.stat().st_size == 0:
             writer.writeheader()
-        writer.writerow(sanitized)
+        writer.writerows(rows)
+
+
+def append_experiment_log(row: Dict[str, Any], log_path: Path = EXPERIMENT_LOG_PATH) -> None:
+    """
+    Appends one run to the unified experiment CSV table.
+
+    Excel locks an open CSV on Windows. A finished run must not be lost for that, so the row then
+    goes to <name>_pending.csv, and the next successful append moves the pending rows into the log.
+    """
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    pending_path = log_path.with_name(f"{log_path.stem}_pending.csv")
+    sanitized = {col: row.get(col, "") for col in EXPERIMENT_LOG_COLUMNS}
+    pending: List[Dict[str, Any]] = []
+    if pending_path.is_file():
+        with open(pending_path, newline="", encoding="utf-8") as f:
+            pending = list(csv.DictReader(f))
+    try:
+        _append_log_rows([*pending, sanitized], log_path)
+    except PermissionError:
+        _append_log_rows([sanitized], pending_path)
+        print(f"{log_path.name} is open in another program; saved '{sanitized['run_id']}' to {pending_path}")
+        return
+    pending_path.unlink(missing_ok=True)
     print(f"Logged experiment '{sanitized['run_id']}' to {log_path}")
 
 
@@ -227,7 +246,7 @@ def train_single_run(
     model_cfg = config.get("model", {})
     output_cfg = config.get("output", {})
 
-    raw_dir = project_path(data_cfg.get("raw_dir", "data/raw/plantvillage"))
+    raw_dir = resolve_raw_dir(data_cfg.get("raw_dir"))
     processed_dir = project_path(data_cfg.get("processed_dir", "data/processed"))
     dedup_cfg = data_cfg.get("deduplication", {})
     skip_exact_dups = bool(dedup_cfg.get("enable", True))
@@ -340,7 +359,9 @@ def train_single_run(
     chkpt_dir.mkdir(parents=True, exist_ok=True)
     chkpt_path = chkpt_dir / f"{exp_name}_seed{seed}_best.keras"
 
-    csv_log_path = project_path("experiments") / f"{exp_name}_seed{seed}_epochs.csv"
+    log_file = project_path(output_cfg.get("experiments_log_path", "experiments/experiment_log.csv"))
+    exp_dir = log_file.parent
+    csv_log_path = exp_dir / f"{exp_name}_seed{seed}_epochs.csv"
     csv_log_path.parent.mkdir(parents=True, exist_ok=True)
 
     es_cfg = train_cfg.get("early_stopping", {})
@@ -407,7 +428,7 @@ def train_single_run(
         }
         for cls_name in class_names
     ]
-    per_class_csv = project_path("experiments") / f"{exp_name}_seed{seed}_per_class_val.csv"
+    per_class_csv = exp_dir / f"{exp_name}_seed{seed}_per_class_val.csv"
     per_class_csv.parent.mkdir(parents=True, exist_ok=True)
     pd.DataFrame(per_class_rows).to_csv(per_class_csv, index=False)
 
@@ -423,7 +444,6 @@ def train_single_run(
         f"Time: {training_time_sec}s"
     )
 
-    log_file = project_path(output_cfg.get("experiments_log_path", "experiments/experiment_log.csv"))
     effective_run_id = run_id or f"{exp_name}_seed{seed}"
     append_experiment_log(
         {
@@ -503,6 +523,8 @@ def _apply_cli_overrides(config: Dict[str, Any], args: argparse.Namespace) -> Di
             cfg["data"]["raw_dir"] = raw_arg
     if getattr(args, "data_zip", None):
         cfg["data"]["zip_path"] = str(args.data_zip)
+    if getattr(args, "checkpoints_dir", None):
+        cfg.setdefault("output", {})["checkpoints_dir"] = str(args.checkpoints_dir)
     return cfg
 
 
@@ -516,6 +538,11 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Single reproducibility command: trains Model C across 3 seeds and evaluates on held-out test set",
     )
+    parser.add_argument(
+        "--resume",
+        action="store_true",
+        help="With --multi-seed: load seeds that already finished (saved model + result JSON) instead of retraining",
+    )
     parser.add_argument("--seed", type=int, default=None, help="Override random seed")
     parser.add_argument("--learning-rate", type=float, default=None, help="Override learning rate")
     parser.add_argument("--batch-size", type=int, default=None, help="Override batch size")
@@ -527,6 +554,10 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--no-class-weights", action="store_true", help="Disable class weights (ablation)")
     parser.add_argument("--demo-gradient-tape", action="store_true", help="Run multi-step tf.GradientTape proof")
     parser.add_argument("--data-dir", type=str, default=None, help="Override raw dataset directory (or pass a .zip archive)")
+    parser.add_argument(
+        "--checkpoints-dir", type=str, default=None,
+        help="Where to keep checkpoints during training (e.g. outside a folder synced by OneDrive)",
+    )
     parser.add_argument("--data-zip", type=str, default=None, help="Path to local PlantVillage/Mendeley .zip archive")
     parser.add_argument("--author", type=str, default="Omar Hany Adel", help="Author logged to experiment_log.csv")
     parser.add_argument("--run-id", type=str, default=None, help="Optional run ID for experiment_log.csv")
@@ -537,7 +568,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
 def ensure_raw_data(config: Dict[str, Any]) -> Path:
     """Returns raw_dir, extracting zip_path into it when configured; fails when no dataset is there."""
     data_cfg = config.get("data", {})
-    raw_dir = project_path(data_cfg.get("raw_dir", "data/raw/plantvillage"))
+    raw_dir = resolve_raw_dir(data_cfg.get("raw_dir"))
     processed_dir = project_path(data_cfg.get("processed_dir", "data/processed"))
     zip_path = data_cfg.get("zip_path")
 
@@ -572,24 +603,44 @@ def run_multi_seed_training(
     author: str = "Omar Hany Adel",
     notes: str = "",
     final_model_path: Optional[Path] = None,
+    resume: bool = False,
 ) -> Dict[str, Any]:
-    """Trains a configuration across all configured seeds and logs mean +/- std summary."""
+    """
+    Trains a configuration across all configured seeds and logs mean +/- std summary.
+
+    Each finished seed writes experiments/<exp>_seed<seed>_result.json next to its saved model.
+    With resume=True a seed that already has both is loaded instead of retrained, so a Colab
+    session that disconnects after seed 1 or 2 continues from the next seed.
+    """
     output_cfg = config.get("output", {})
     target_final_path = project_path(
         final_model_path or output_cfg.get("final_model_path", "models/plant_disease_model.keras")
     )
     seeds = config.get("seeds", [42, 123, 999])
     exp_name = config.get("experiment_name", "experiment")
+    seed_dir = project_path(output_cfg.get("checkpoints_dir", "models/checkpoints")) / "seeds"
+    seed_dir.mkdir(parents=True, exist_ok=True)
+    results_dir = project_path(output_cfg.get("experiments_log_path", "experiments/experiment_log.csv")).parent
+    results_dir.mkdir(parents=True, exist_ok=True)
     run_results: List[Dict[str, Any]] = []
     for seed in seeds:
-        seed_model_path = target_final_path.parent / f"{exp_name}_seed{seed}.keras"
-        res = train_single_run(
-            config,
-            seed=seed,
-            author=author,
-            notes=notes,
-            final_model_override=seed_model_path,
-        )
+        seed_model_path = seed_dir / f"{exp_name}_seed{seed}.keras"
+        seed_result_path = results_dir / f"{exp_name}_seed{seed}_result.json"
+        if resume and seed_model_path.is_file() and seed_result_path.is_file():
+            res = json.loads(seed_result_path.read_text(encoding="utf-8"))
+            print(f"Seed {seed} already trained ({seed_model_path}); loaded its result, not retraining.")
+        else:
+            res = train_single_run(
+                config,
+                seed=seed,
+                author=author,
+                notes=notes,
+                final_model_override=seed_model_path,
+            )
+            seed_result_path.write_text(
+                json.dumps({k: v for k, v in res.items() if k not in ("history", "model")}, indent=2),
+                encoding="utf-8",
+            )
         run_results.append(res)
 
     best_run = max(run_results, key=lambda r: (r["val_macro_f1"], -r["val_loss"]))
@@ -618,7 +669,7 @@ def run_multi_seed_training(
             for r in run_results
         ],
     }
-    summary_path = project_path("experiments") / f"{exp_name}_multiseed_summary.json"
+    summary_path = results_dir / f"{exp_name}_multiseed_summary.json"
     summary_path.parent.mkdir(parents=True, exist_ok=True)
     with open(summary_path, "w", encoding="utf-8") as f:
         json.dump(summary_payload, f, indent=2)
@@ -656,6 +707,7 @@ def main() -> None:
             author=args.author,
             notes=args.notes,
             final_model_path=final_model_path,
+            resume=args.resume,
         )
     else:
         run_seed = args.seed if args.seed is not None else int(config.get("random_seed", 42))

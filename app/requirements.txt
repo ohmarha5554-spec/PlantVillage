@@ -1,0 +1,13 @@
+# Streamlit Community Cloud resolves app/requirements.txt next to Main file path app/app.py
+tensorflow-cpu==2.16.2
+keras==3.3.0
+numpy==1.26.4
+pandas==2.2.3
+pillow==10.4.0
+matplotlib==3.9.4
+seaborn==0.13.2
+scikit-learn==1.5.2
+pyyaml==6.0.4
+requests==2.34.2
+streamlit==1.41.1
+pyarrow==18.1.0

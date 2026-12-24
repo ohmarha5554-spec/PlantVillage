@@ -124,9 +124,33 @@ class TestBaselinesAndErrorCategories(unittest.TestCase):
                 self.assertTrue((sub / "confusion_matrix.png").is_file(), f"Missing CM for {slug}")
                 self.assertTrue((sub / "roc_curves.png").is_file(), f"Missing ROC for {slug}")
                 self.assertTrue((sub / "misclassified_images.csv").is_file(), f"Missing CSV for {slug}")
+                self.assertTrue((sub / "failure_analysis_top20.csv").is_file(), f"Missing top20 CSV for {slug}")
                 self.assertTrue((sub / "confusion_pairs.csv").is_file(), f"Missing pairs CSV for {slug}")
                 self.assertTrue((sub / "error_analysis_samples.png").is_file(), f"Missing grid for {slug}")
                 self.assertTrue((sub / "test_metrics.json").is_file(), f"Missing metrics JSON for {slug}")
+                metrics_payload = json.loads((sub / "test_metrics.json").read_text(encoding="utf-8"))
+                self.assertGreater(metrics_payload["test_samples"], 0)
+                import pandas as pd
+                mis_df = pd.read_csv(sub / "misclassified_images.csv")
+                self.assertIn("failure_reason", mis_df.columns)
+
+            from src.evaluate import discover_saved_models, export_demo_samples
+            (tmp_path / "plant_disease_model.keras").write_bytes(b"final")
+            (tmp_path / "model_c_seed42.keras").write_bytes(b"seed")
+            discovered = discover_saved_models(tmp_path)
+            self.assertIn("plant_disease_model", discovered)
+            self.assertNotIn("model_c_seed42", discovered)
+
+            samples_dir = tmp_path / "app_samples"
+            exported = export_demo_samples(
+                test_csv=proc_dir / "test.csv",
+                eval_dir=eval_dir / "majority_baseline_trivial",
+                samples_dir=samples_dir,
+                num_samples=2,
+                num_failures=2,
+            )
+            self.assertEqual(exported["samples"], 2)
+            self.assertGreaterEqual(exported["failures"], 1)
 
 
 @unittest.skipUnless(HAS_PANDAS and HAS_SKLEARN, "pandas and scikit-learn required")
@@ -195,6 +219,23 @@ class TestBonusOptimizationAndGeneralization(unittest.TestCase):
             ext_df = scan_external_dataset(Path(tmp) / "plantdoc", PLANT_VILLAGE_CLASSES)
             self.assertEqual(len(ext_df), 2)
             self.assertEqual(set(ext_df["label"]), {"Apple___Apple_scab", "Tomato___healthy"})
+
+    def test_tflite_quantization_helpers(self):
+        from src.predict import PlantDiseasePredictor
+        from src.utils.optimize import _decode_tflite_tensor, _prepare_tflite_tensor
+
+        float_tensor = np.array([[[[0.0, 0.5, 1.0]]]], dtype=np.float32)
+        int8_details = {"dtype": np.int8, "quantization": (1.0 / 127.0, -128)}
+        q = _prepare_tflite_tensor(float_tensor, int8_details)
+        self.assertEqual(q.dtype, np.int8)
+        deq = _decode_tflite_tensor(q, int8_details)
+        self.assertEqual(deq.dtype, np.float32)
+        np.testing.assert_allclose(deq, float_tensor, atol=0.02)
+
+        q2 = PlantDiseasePredictor._prepare_tflite_input(float_tensor, int8_details)
+        np.testing.assert_array_equal(q, q2)
+        deq2 = PlantDiseasePredictor._decode_tflite_output(q2, int8_details)
+        np.testing.assert_allclose(deq2, float_tensor, atol=0.02)
 
 
 @unittest.skipUnless(HAS_TF and HAS_SKLEARN and HAS_PANDAS, "TensorFlow stack required")
@@ -393,8 +434,73 @@ class TestKerasModelsAndGradientTape(unittest.TestCase):
                 batch_size=4,
             )
             self.assertEqual(payload["external_samples"], 8)
+            self.assertIn("mapped_macro_f1", payload)
             self.assertTrue((ext_out / "domain_shift_summary.csv").is_file())
             self.assertTrue((ext_out / "confusion_matrix.png").is_file())
+
+    def test_train_single_run_and_multiseed_end_to_end(self):
+        from PIL import Image
+        from src.train import run_multi_seed_training
+
+        classes = ["Apple___Apple_scab", "Apple___healthy", "Tomato___healthy"]
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            raw_dir = tmp_path / "raw"
+            rng = np.random.default_rng(7)
+            for cls_name in classes:
+                (raw_dir / cls_name).mkdir(parents=True)
+                for i in range(6):
+                    Image.fromarray(rng.integers(0, 255, (32, 32, 3), dtype=np.uint8)).save(raw_dir / cls_name / f"{i}.png")
+
+            final_model = tmp_path / "models" / "final_model.keras"
+            cfg = {
+                "experiment_name": "unit_test_cnn",
+                "random_seed": 42,
+                "seeds": [42, 43],
+                "data": {
+                    "raw_dir": str(raw_dir),
+                    "processed_dir": str(tmp_path / "processed"),
+                    "image_size": [32, 32],
+                    "num_channels": 3,
+                    "num_classes": 3,
+                    "splits": {"train": 0.70, "val": 0.15, "test": 0.15},
+                    "deduplication": {"enable": True},
+                    "use_class_weights": True,
+                    "augmentation": {"enable": True},
+                },
+                "model": {
+                    "architecture": "custom_cnn",
+                    "filters": [4, 8],
+                    "kernel_size": 3,
+                    "dropout_rate": 0.2,
+                    "dense_units": 8,
+                },
+                "training": {
+                    "batch_size": 4,
+                    "epochs": 1,
+                    "optimizer": "adam",
+                    "learning_rate": 0.001,
+                    "loss": "categorical_crossentropy",
+                    "use_gradient_tape": True,
+                    "early_stopping": {"enable": True, "patience": 2, "monitor": "val_loss"},
+                    "reduce_lr": {"enable": False},
+                },
+                "output": {
+                    "checkpoints_dir": str(tmp_path / "models" / "checkpoints"),
+                    "final_model_path": str(final_model),
+                    "class_names_path": str(tmp_path / "models" / "class_names.json"),
+                    "experiments_log_path": str(tmp_path / "experiments" / "experiment_log.csv"),
+                    "curves_dir": str(tmp_path / "experiments" / "curves"),
+                    "eval_dir": str(tmp_path / "experiments" / "evaluation"),
+                },
+            }
+            summary = run_multi_seed_training(cfg, author="Test Runner", final_model_path=final_model)
+            self.assertTrue(final_model.is_file())
+            self.assertEqual(len(summary["runs"]), 2)
+            self.assertIn("val_macro_f1_mean", summary)
+            # Intermediate seeds stay in checkpoints/seeds/, never cluttering models/
+            self.assertFalse((final_model.parent / "unit_test_cnn_seed42.keras").exists())
+            self.assertTrue((tmp_path / "models" / "checkpoints" / "seeds" / "unit_test_cnn_seed42.keras").is_file())
 
 
 

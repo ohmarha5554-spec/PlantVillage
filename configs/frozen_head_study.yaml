@@ -1,0 +1,45 @@
+# Classifier-head studies on Model B (frozen ResNet-50), run by src/utils/frozen_head.py.
+# The backbone output of each image is computed once (src/utils/feature_cache.py), so every run
+# uses the full training split on a CPU. No augmentation: cached features need fixed images.
+experiment_name: "frozen_head_study"
+random_seed: 42
+seeds: [42, 123, 999]
+
+data:
+  image_size: [224, 224]
+  num_channels: 3
+  num_classes: 38
+  use_class_weights: true
+  augmentation:
+    enable: false
+
+model:
+  architecture: "resnet50"
+  pretrained: true
+  weights: "imagenet"
+  freeze_base: true
+  pooling: "avg"
+  dropout_rate: 0.5
+  dense_units: 512
+
+training:
+  batch_size: 32
+  epochs: 15
+  optimizer: "adam"
+  learning_rate: 0.001
+  loss: "categorical_crossentropy"
+  early_stopping:
+    enable: true
+    patience: 3
+
+output:
+  final_model_path: "models/model_b_transfer.keras"
+
+# One factor at a time: each run changes only the listed value from the reference above.
+study:
+  learning_rate: [0.0003, 0.0001]
+  batch_size: [64, 128]
+  optimizer: ["sgd", "sgd_momentum"]
+  dense_units: [256, 1024]
+  dropout_rate: [0.0]
+  use_class_weights: [false]

@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import shutil
 import sys
 import time
 from collections import Counter
@@ -38,6 +39,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from src.data import DataFrameImageSequence, resolve_path_column
+from src.utils.config import locate_image, portable_path
 import src.models  # noqa: F401 - ensures ImageNetPreprocessLayer registration
 
 
@@ -80,6 +82,41 @@ def _propose_confusion_fix(true_cls: str, pred_cls: str, category: str) -> str:
     return (
         f"Enforce crop-conditioned multi-task supervision or leaf-shape augmentation to separate "
         f"'{true_cls}' from visually similar symptoms in '{pred_cls}'."
+    )
+
+
+def _build_failure_reason(
+    true_cls: str,
+    pred_cls: str,
+    category: str,
+    pred_conf: float,
+    true_prob: float,
+    is_misclassified: bool = True,
+) -> str:
+    """Returns a concrete per-sample explanation of why the prediction failed or had low confidence."""
+    if not is_misclassified:
+        return (
+            f"Correctly predicted '{pred_cls}' with low confidence ({pred_conf:.1%}), "
+            f"indicating borderline visual contrast or mild early-stage symptoms."
+        )
+    if category == "Healthy vs Diseased (False Negative)":
+        return (
+            f"Early/subtle lesions of '{true_cls}' ({true_prob:.1%}) were missed and "
+            f"classified as '{pred_cls}' ({pred_conf:.1%})."
+        )
+    if category == "Healthy vs Diseased (False Positive)":
+        return (
+            f"Background glare, shadowing, or minor leaf blemish on '{true_cls}' ({true_prob:.1%}) "
+            f"triggered false pathology '{pred_cls}' ({pred_conf:.1%})."
+        )
+    if category == "Same-Crop Disease Confusion":
+        return (
+            f"Overlapping intra-crop foliar lesions between '{true_cls}' ({true_prob:.1%}) "
+            f"and '{pred_cls}' ({pred_conf:.1%}) at 224x224 resolution."
+        )
+    return (
+        f"Cross-species visual similarity in necrosis/spot color led to confusing "
+        f"'{true_cls}' ({true_prob:.1%}) with '{pred_cls}' ({pred_conf:.1%})."
     )
 
 
@@ -184,7 +221,7 @@ def perform_error_analysis(
         category = classify_failure_category(true_cls, pred_cls)
         error_records.append({
             "sample_index": int(idx),
-            "filepath": str(test_df.iloc[idx][path_col]),
+            "filepath": portable_path(test_df.iloc[idx][path_col]),
             "true_class": true_cls,
             "predicted_class": pred_cls,
             "predicted_confidence": pred_conf,
@@ -192,6 +229,9 @@ def perform_error_analysis(
             "prob_margin": pred_conf - true_prob,
             "failure_category": category,
             "is_misclassified": True,
+            "failure_reason": _build_failure_reason(
+                true_cls, pred_cls, category, pred_conf, true_prob, is_misclassified=True
+            ),
         })
 
     error_columns = [
@@ -204,6 +244,7 @@ def perform_error_analysis(
         "prob_margin",
         "failure_category",
         "is_misclassified",
+        "failure_reason",
     ]
     error_df = pd.DataFrame(error_records, columns=error_columns)
     if not error_df.empty:
@@ -221,6 +262,32 @@ def perform_error_analysis(
         lowest_correct = correct_idx[np.argsort(correct_confs)]
         needed = min(min_samples, len(test_df)) - len(inspected_indices)
         inspected_indices.extend(lowest_correct[:needed].tolist())
+
+    inspected_records = []
+    for idx in inspected_indices[: min(min_samples, len(inspected_indices))]:
+        true_cls = class_names[int(y_true[idx])]
+        pred_cls = class_names[int(y_pred[idx])]
+        pred_conf = float(y_pred_probs[idx][y_pred[idx]])
+        true_prob = float(y_pred_probs[idx][y_true[idx]])
+        is_err = bool(y_true[idx] != y_pred[idx])
+        category = classify_failure_category(true_cls, pred_cls) if is_err else "Low-Confidence Correct"
+        inspected_records.append({
+            "sample_index": int(idx),
+            "filepath": portable_path(test_df.iloc[idx][path_col]),
+            "true_class": true_cls,
+            "predicted_class": pred_cls,
+            "predicted_confidence": pred_conf,
+            "true_class_prob": true_prob,
+            "prob_margin": pred_conf - true_prob,
+            "failure_category": category,
+            "is_misclassified": is_err,
+            "failure_reason": _build_failure_reason(
+                true_cls, pred_cls, category, pred_conf, true_prob, is_misclassified=is_err
+            ),
+        })
+    pd.DataFrame(inspected_records, columns=error_columns).to_csv(
+        out_dir / "failure_analysis_top20.csv", index=False
+    )
 
     # Summarize failure categories and confusion pairs
     category_counts = dict(Counter(error_df["failure_category"])) if not error_df.empty else {}
@@ -392,6 +459,7 @@ def evaluate_model_predictions(
 
     metrics_payload = {
         "model": model_label,
+        "test_samples": int(len(y_true)),
         "macro_f1": macro_f1,
         "accuracy": acc,
         "macro_recall": macro_recall,
@@ -445,12 +513,12 @@ def _predict_keras_checkpoint(
 
 
 def discover_saved_models(models_dir: Path = Path("models")) -> Dict[str, str]:
-    """Discovers saved .keras checkpoints under models/ (excluding intermediate epoch checkpoints)."""
+    """Discovers saved .keras checkpoints under models/ (excluding intermediate seed checkpoints)."""
     if not models_dir.is_dir():
         return {}
     discovered: Dict[str, str] = {}
     for candidate in sorted(models_dir.glob("*.keras")):
-        if candidate.is_file():
+        if candidate.is_file() and not re.search(r"_seed\d+$", candidate.stem):
             discovered[candidate.stem] = str(candidate)
     return discovered
 
@@ -698,6 +766,40 @@ def scan_external_dataset(
     return df
 
 
+def _plot_domain_shift_summary(domain_df: pd.DataFrame, out_path: Path) -> Optional[Path]:
+    """Saves a bar chart comparing in-domain vs. external field generalization metrics."""
+    if len(domain_df) < 2:
+        return None
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    domains = domain_df["domain"].astype(str).tolist()
+    x = np.arange(len(domains))
+    width = 0.25
+
+    fig, ax = plt.subplots(figsize=(8.8, 4.8))
+    metrics = [
+        ("accuracy", "Accuracy", "#1f77b4"),
+        ("macro_f1", "Macro-F1 (Mapped)", "#d62728"),
+        ("macro_recall", "Macro-Recall (Mapped)", "#2ca02c"),
+    ]
+    for i, (col, label, color) in enumerate(metrics):
+        vals = domain_df[col].astype(float).to_numpy()
+        bars = ax.bar(x + (i - 1) * width, vals, width=width, label=label, color=color, alpha=0.9)
+        for bar, val in zip(bars, vals):
+            ax.text(bar.get_x() + bar.get_width() / 2, val + 0.015, f"{val:.3f}", ha="center", va="bottom", fontsize=9)
+
+    ax.set_xticks(x)
+    ax.set_xticklabels(domains, fontsize=9)
+    ax.set_ylim(0.0, 1.14)
+    ax.set_ylabel("Score")
+    ax.set_title("Cross-Domain Generalization: PlantVillage vs. PlantDoc Field Photos", fontweight="bold")
+    ax.grid(axis="y", linestyle="--", alpha=0.45)
+    ax.legend()
+    plt.tight_layout()
+    plt.savefig(out_path, dpi=220)
+    plt.close(fig)
+    return out_path
+
+
 def evaluate_external_dataset(
     model_path: str | Path = "models/plant_disease_model.keras",
     external_dir: str | Path = "data/external/plantdoc",
@@ -734,33 +836,122 @@ def evaluate_external_dataset(
         avg_infer_ms=avg_infer_ms,
         model_size_mb=model_size_mb,
     )
+    y_pred = np.argmax(y_pred_probs, axis=1)
+    present_labels = sorted(set(y_true.tolist()))
+    mapped_macro_f1 = float(f1_score(y_true, y_pred, labels=present_labels, average="macro", zero_division=0))
+    mapped_macro_recall = float(recall_score(y_true, y_pred, labels=present_labels, average="macro", zero_division=0))
+
     payload["external_dataset"] = str(external_dir)
     payload["external_samples"] = int(len(ext_df))
     payload["external_mapped_classes"] = int(ext_df["label"].nunique())
+    payload["mapped_macro_f1"] = mapped_macro_f1
+    payload["mapped_macro_recall"] = mapped_macro_recall
     with open(out_dir / "test_metrics.json", "w", encoding="utf-8") as f:
         json.dump(payload, f, indent=2)
 
-    domain_rows = [{
-        "domain": "External Field Dataset (Generalization)",
+    domain_rows: List[Dict[str, Any]] = []
+    if reference_test_metrics_path and Path(reference_test_metrics_path).is_file():
+        in_dom = json.loads(Path(reference_test_metrics_path).read_text(encoding="utf-8"))
+        in_samples = in_dom.get("test_samples") or in_dom.get("error_analysis", {}).get("total_test_samples")
+        in_acc = float(in_dom.get("accuracy", 0.0))
+        in_f1 = float(in_dom.get("macro_f1", 0.0))
+        in_rec = float(in_dom.get("macro_recall", 0.0))
+        domain_rows.append({
+            "domain": "PlantVillage Held-Out Test (In-Domain)",
+            "samples": int(in_samples) if in_samples else "",
+            "mapped_classes": len(class_names),
+            "accuracy": round(in_acc, 4),
+            "macro_f1": round(in_f1, 4),
+            "macro_recall": round(in_rec, 4),
+            "accuracy_drop_pct": 0.0,
+            "macro_f1_drop": 0.0,
+        })
+        acc_drop = round((in_acc - float(payload["accuracy"])) * 100.0, 2)
+        f1_drop = round(in_f1 - mapped_macro_f1, 4)
+    else:
+        acc_drop = 0.0
+        f1_drop = 0.0
+
+    domain_rows.append({
+        "domain": "PlantDoc Field Dataset (External Domain)",
         "samples": int(len(ext_df)),
         "mapped_classes": int(ext_df["label"].nunique()),
         "accuracy": round(float(payload["accuracy"]), 4),
-        "macro_f1": round(float(payload["macro_f1"]), 4),
-        "macro_recall": round(float(payload["macro_recall"]), 4),
-    }]
-    if reference_test_metrics_path and Path(reference_test_metrics_path).is_file():
-        in_dom = json.loads(Path(reference_test_metrics_path).read_text(encoding="utf-8"))
-        domain_rows.insert(0, {
-            "domain": "PlantVillage Held-Out Test (In-Domain)",
-            "samples": -1,
-            "mapped_classes": len(class_names),
-            "accuracy": round(float(in_dom.get("accuracy", 0.0)), 4),
-            "macro_f1": round(float(in_dom.get("macro_f1", 0.0)), 4),
-            "macro_recall": round(float(in_dom.get("macro_recall", 0.0)), 4),
-        })
-    pd.DataFrame(domain_rows).to_csv(out_dir / "domain_shift_summary.csv", index=False)
+        "macro_f1": round(mapped_macro_f1, 4),
+        "macro_recall": round(mapped_macro_recall, 4),
+        "accuracy_drop_pct": acc_drop,
+        "macro_f1_drop": f1_drop,
+    })
+
+    domain_df = pd.DataFrame(domain_rows)
+    domain_df.to_csv(out_dir / "domain_shift_summary.csv", index=False)
+    _plot_domain_shift_summary(domain_df, out_dir / "domain_shift_comparison.png")
+    _plot_domain_shift_summary(domain_df, PROJECT_ROOT / "experiments" / "curves" / "plantdoc_domain_shift.png")
     print(f"Saved cross-domain generalization summary to {out_dir / 'domain_shift_summary.csv'}")
     return payload
+
+
+def export_demo_samples(
+    test_csv: str | Path = "data/processed/test.csv",
+    eval_dir: str | Path = "experiments/evaluation",
+    samples_dir: str | Path = "app/samples",
+    num_samples: int = 6,
+    num_failures: int = 6,
+) -> Dict[str, int]:
+    """
+    Copies real unseen held-out test leaves and documented failure examples into app/samples/
+    so the Streamlit demo works offline and on cloud deploys without the full 1.5 GB dataset.
+    """
+    dest = Path(samples_dir)
+    dest.mkdir(parents=True, exist_ok=True)
+    failures_dest = dest / "failures"
+    failures_dest.mkdir(parents=True, exist_ok=True)
+
+    copied_samples = 0
+    copied_failures = 0
+
+    test_path = Path(test_csv)
+    if test_path.is_file():
+        test_df = pd.read_csv(test_path).sample(frac=1.0, random_state=42)
+        path_col = resolve_path_column(test_df)
+        seen_crops: set[str] = set()  # one leaf per crop, so the demo is not all apples
+        for _, row in test_df.iterrows():
+            if copied_samples >= num_samples:
+                break
+            lbl = str(row["label"])
+            if _crop_name(lbl) in seen_crops:
+                continue
+            src_img = Path(str(row[path_col]))
+            if src_img.is_file():
+                seen_crops.add(_crop_name(lbl))
+                safe_lbl = re.sub(r"[^A-Za-z0-9_,-]+", "_", lbl)
+                target = dest / f"{safe_lbl}__{copied_samples}{src_img.suffix.lower()}"
+                shutil.copy2(src_img, target)
+                copied_samples += 1
+
+    mis_csv = Path(eval_dir) / "misclassified_images.csv"
+    if mis_csv.is_file():
+        mis_df = pd.read_csv(mis_csv)
+        if not mis_df.empty and "filepath" in mis_df.columns:
+            demo_paths: List[str] = []
+            for idx, row in mis_df.iterrows():
+                src_img = locate_image(str(row["filepath"]))
+                if idx < num_failures and src_img.is_file():
+                    safe_true = re.sub(r"[^A-Za-z0-9_,-]+", "_", str(row.get("true_class", "unknown")))
+                    target = failures_dest / f"fail_{idx}_{safe_true}{src_img.suffix.lower()}"
+                    shutil.copy2(src_img, target)
+                    copied_failures += 1
+                    try:
+                        demo_paths.append(str(target.relative_to(PROJECT_ROOT)).replace("\\", "/"))
+                    except ValueError:
+                        demo_paths.append(str(target).replace("\\", "/"))
+                else:
+                    demo_paths.append("")
+            mis_df["demo_filepath"] = demo_paths
+            mis_df.to_csv(mis_csv, index=False)
+
+    print(f"Exported {copied_samples} unseen test leaves and {copied_failures} failure cases to {dest}")
+    return {"samples": copied_samples, "failures": copied_failures}
 
 
 def main() -> None:
@@ -791,6 +982,11 @@ def main() -> None:
         default=None,
         help="Optional second dataset folder (e.g. data/external/plantdoc) to evaluate out-of-domain generalization",
     )
+    parser.add_argument(
+        "--export-demo-samples",
+        action="store_true",
+        help="Copy real unseen test samples and failure cases into app/samples/ for offline/cloud demo",
+    )
     args = parser.parse_args()
 
     if args.external_dataset:
@@ -801,6 +997,10 @@ def main() -> None:
             output_dir=str(Path("experiments/external_evaluation") if args.output_dir == "experiments/evaluation" else args.output_dir),
             batch_size=args.batch_size,
         )
+        return
+
+    if args.export_demo_samples and not Path(args.model).is_file() and not args.all_models and not args.baselines_only:
+        export_demo_samples(test_csv=args.test_csv, eval_dir=args.output_dir)
         return
 
     evaluate_test_set(
@@ -815,6 +1015,8 @@ def main() -> None:
         baselines_only=args.baselines_only,
         include_all_models=args.all_models,
     )
+    if args.export_demo_samples:
+        export_demo_samples(test_csv=args.test_csv, eval_dir=args.output_dir)
 
 
 if __name__ == "__main__":

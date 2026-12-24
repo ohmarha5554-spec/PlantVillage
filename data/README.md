@@ -13,6 +13,12 @@
 > **IMPORTANT**: In accordance with project requirements and Git best practices, **do NOT commit raw image folders to git**.
 > `data/raw/` and `data/processed/` are explicitly added to `.gitignore`.
 
+## Where the code looks for the images
+`src.utils.config.resolve_raw_dir` is the one place that decides this. In order:
+1. the `PLANTVILLAGE_DATA_DIR` environment variable;
+2. `data/raw/plantvillage/` in the repository;
+3. `~/PlantVillage_data/raw/plantvillage/` (useful when the repository is inside OneDrive).
+
 ## Download Methods
 
 ### Option 1: Authors' repository (default)

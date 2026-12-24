@@ -22,6 +22,8 @@ from PIL import Image, ImageEnhance
 from sklearn.model_selection import train_test_split
 from sklearn.utils.class_weight import compute_class_weight
 
+from src.utils.config import portable_path
+
 if TYPE_CHECKING:
     import tensorflow as tf
 
@@ -869,7 +871,7 @@ def save_preprocessing_config(
         "transfer_model_preprocessing": "ImageNetPreprocessLayer (RGB [0,1] -> BGR [0,255] - [103.939, 116.779, 123.68])",
         "imagenet_bgr_means": [103.939, 116.779, 123.68],
         "num_classes": int(num_classes),
-        "class_names_path": str(class_names_path).replace("\\", "/"),
+        "class_names_path": portable_path(class_names_path),
         "split_ratios": split_ratios or {"train": 0.70, "val": 0.15, "test": 0.15},
         "deduplication": "same_leaf_and_orientation_invariant_dHash_grouped_split",
         "random_seed": int(seed),

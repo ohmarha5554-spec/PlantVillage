@@ -9,6 +9,7 @@ and src.utils.experiments.
 from __future__ import annotations
 
 import copy
+import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -28,6 +29,56 @@ def project_path(path: "str | Path") -> Path:
     """
     candidate = Path(path).expanduser()
     return candidate if candidate.is_absolute() else PROJECT_ROOT / candidate
+
+
+DEFAULT_RAW_DIR = "data/raw/plantvillage"
+# A dataset kept outside the repository (e.g. so OneDrive does not sync 54,000 images).
+DATA_DIR_ENV = "PLANTVILLAGE_DATA_DIR"
+HOME_RAW_DIR = Path.home() / "PlantVillage_data" / "raw" / "plantvillage"
+
+
+def has_class_folders(path: Path) -> bool:
+    """Returns True when path is a directory that holds at least one class folder."""
+    return path.is_dir() and any(child.is_dir() for child in path.iterdir())
+
+
+def resolve_raw_dir(raw_dir: "str | Path | None" = None) -> Path:
+    """
+    Returns the folder that holds the 38 class folders.
+
+    A raw_dir other than the default is used as given. For the default the order is:
+    the PLANTVILLAGE_DATA_DIR environment variable, data/raw/plantvillage in the repository,
+    then ~/PlantVillage_data/raw/plantvillage. When none holds images, the repository
+    folder is returned, so downloads go there and a missing dataset is still an error.
+    """
+    requested = str(raw_dir or DEFAULT_RAW_DIR)
+    in_repo = project_path(requested)
+    if in_repo != project_path(DEFAULT_RAW_DIR):
+        return in_repo
+    env_dir = os.environ.get(DATA_DIR_ENV, "").strip()
+    if env_dir:
+        return project_path(env_dir)
+    if not has_class_folders(in_repo) and has_class_folders(HOME_RAW_DIR):
+        return HOME_RAW_DIR
+    return in_repo
+
+
+def portable_path(path: "str | Path") -> str:
+    """Path to write into committed files: relative to the dataset or the repository, never a home folder."""
+    resolved = Path(path)
+    for root in (resolve_raw_dir(), HOME_RAW_DIR, PROJECT_ROOT):
+        if resolved.is_relative_to(root):
+            return resolved.relative_to(root).as_posix()
+    return resolved.as_posix()
+
+
+def locate_image(path: "str | Path") -> Path:
+    """Finds an image written by portable_path, in the dataset folder or in the repository."""
+    candidate = Path(path)
+    if candidate.is_absolute():
+        return candidate
+    in_dataset = resolve_raw_dir() / candidate
+    return in_dataset if in_dataset.is_file() else PROJECT_ROOT / candidate
 
 
 TEAM_MEMBERS: List[Dict[str, Any]] = [

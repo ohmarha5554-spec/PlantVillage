@@ -2,7 +2,7 @@ name: PlantVillage CI
 
 on:
   push:
-    branches: [ main, "feature/**", sshahdemad ]
+    branches: [ main, "feature/**", "fix/**", sshahdemad ]
   pull_request:
     branches: [ main ]
 
@@ -43,6 +43,11 @@ jobs:
           open("/tmp/requirements-ci.txt", "w", encoding="utf-8").write("\n".join(out) + "\n")
           EOF
           pip install -r /tmp/requirements-ci.txt
+
+      - name: Verify bytecode compile and analytical hand parameter counts
+        run: |
+          python -m compileall -q src data app tests
+          python -m src.utils.hand_counts
 
       - name: Run unit tests (unittest + pytest)
         run: |

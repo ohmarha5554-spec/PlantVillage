@@ -124,7 +124,9 @@ def export_tflite_variants(
         target_size = (224, 224)
         if len(model.input_shape) >= 3 and model.input_shape[1] and model.input_shape[2]:
             target_size = (int(model.input_shape[1]), int(model.input_shape[2]))
-        rep_paths = list(rep_df[path_col].head(max(1, int(representative_samples))))
+        rep_paths = list(
+            rep_df[path_col].sample(n=min(max(1, int(representative_samples)), len(rep_df)), random_state=42)
+        )
 
         calibration_samples = np.concatenate([
             preprocess_pil_image(path, target_size=target_size, add_batch_dim=True).astype(np.float32)
@@ -142,6 +144,28 @@ def export_tflite_variants(
             print(f"Skipping Calibrated INT8 export ({exc}); continuing with FP32/Float16/Dynamic INT8.")
 
     return variants
+
+
+def _prepare_tflite_tensor(tensor: np.ndarray, input_details: Dict[str, Any]) -> np.ndarray:
+    """Casts or quantizes a float32 batch tensor to the TFLite input tensor specification."""
+    in_dtype = input_details["dtype"]
+    if in_dtype in (np.int8, np.uint8):
+        scale, zero_point = input_details.get("quantization", (0.0, 0))
+        if scale and scale > 0:
+            q = np.round(tensor / float(scale) + float(zero_point))
+            info = np.iinfo(in_dtype)
+            return np.clip(q, info.min, info.max).astype(in_dtype)
+    return tensor.astype(in_dtype)
+
+
+def _decode_tflite_tensor(raw: np.ndarray, output_details: Dict[str, Any]) -> np.ndarray:
+    """Dequantizes int8/uint8 TFLite outputs back to float32."""
+    out_dtype = output_details["dtype"]
+    if out_dtype in (np.int8, np.uint8):
+        scale, zero_point = output_details.get("quantization", (0.0, 0))
+        if scale and scale > 0:
+            return (raw.astype(np.float32) - float(zero_point)) * float(scale)
+    return np.asarray(raw, dtype=np.float32)
 
 
 def predict_tflite_dataframe(
@@ -163,16 +187,27 @@ def predict_tflite_dataframe(
 
     probs_list: List[np.ndarray] = []
     infer_ms_list: List[float] = []
-    input_dtype = input_details["dtype"]
 
-    for img_path in eval_df[path_col]:
-        tensor = preprocess_pil_image(img_path, target_size=eff_size, add_batch_dim=True).astype(input_dtype)
+    paths = list(eval_df[path_col])
+    if paths:
+        warmup = _prepare_tflite_tensor(
+            preprocess_pil_image(paths[0], target_size=eff_size, add_batch_dim=True),
+            input_details,
+        )
+        interpreter.set_tensor(input_details["index"], warmup)
+        interpreter.invoke()
+
+    for img_path in paths:
+        tensor = _prepare_tflite_tensor(
+            preprocess_pil_image(img_path, target_size=eff_size, add_batch_dim=True),
+            input_details,
+        )
         t0 = time.perf_counter()
         interpreter.set_tensor(input_details["index"], tensor)
         interpreter.invoke()
-        out = interpreter.get_tensor(output_details["index"])[0]
+        out = _decode_tflite_tensor(interpreter.get_tensor(output_details["index"])[0], output_details)
         infer_ms_list.append((time.perf_counter() - t0) * 1000.0)
-        probs_list.append(np.asarray(out, dtype=np.float32))
+        probs_list.append(out)
 
     avg_infer_ms = float(np.mean(infer_ms_list)) if infer_ms_list else 0.0
     return np.vstack(probs_list), avg_infer_ms
@@ -265,7 +300,9 @@ def run_optimization_benchmark(
     src_model = Path(model_path)
     test_df = pd.read_csv(test_csv).reset_index(drop=True)
     if max_samples is not None and max_samples > 0:
-        test_df = test_df.head(int(max_samples)).reset_index(drop=True)
+        # The split CSV is ordered by class: a random sample covers all classes, head() only the first few.
+        count = min(int(max_samples), len(test_df))
+        test_df = test_df.sample(n=count, random_state=42).reset_index(drop=True)
 
     with open(class_names_path, "r", encoding="utf-8") as f:
         class_names = json.load(f)
@@ -277,14 +314,16 @@ def run_optimization_benchmark(
         target_size = (int(keras_model.input_shape[1]), int(keras_model.input_shape[2]))
 
     path_col = resolve_path_column(test_df)
+    timing_paths = list(test_df[path_col].head(64))
     sample_tensors = [
         preprocess_pil_image(p, target_size=target_size, add_batch_dim=True)
-        for p in test_df[path_col]
+        for p in timing_paths
     ]
     # Warm up one forward pass before timing single-image latency
-    _ = keras_model.predict(sample_tensors[0], verbose=0)
+    if sample_tensors:
+        _ = keras_model.predict(sample_tensors[0], verbose=0)
     keras_times: List[float] = []
-    for t in sample_tensors[: min(len(sample_tensors), 64)]:
+    for t in sample_tensors:
         t0 = time.perf_counter()
         _ = keras_model.predict(t, verbose=0)
         keras_times.append((time.perf_counter() - t0) * 1000.0)
@@ -309,6 +348,7 @@ def run_optimization_benchmark(
             "macro_f1": round(float(f1_score(y_true, keras_pred, average="macro", zero_division=0)), 4),
             "macro_recall": round(float(recall_score(y_true, keras_pred, average="macro", zero_division=0)), 4),
             "agreement_with_keras_pct": 100.0,
+            "mean_max_prob_diff": 0.0,
             "samples_evaluated": int(len(y_true)),
         }
     ]
@@ -323,6 +363,7 @@ def run_optimization_benchmark(
         t_probs, t_ms = predict_tflite_dataframe(tflite_file, test_df, target_size=target_size)
         t_pred = np.argmax(t_probs, axis=1)
         agree_pct = float(np.mean(t_pred == keras_pred) * 100.0)
+        prob_diff = float(np.mean(np.max(np.abs(t_probs - keras_probs), axis=1)))
         records.append({
             "variant": variant_name,
             "artifact_path": str(tflite_file),
@@ -332,6 +373,7 @@ def run_optimization_benchmark(
             "macro_f1": round(float(f1_score(y_true, t_pred, average="macro", zero_division=0)), 4),
             "macro_recall": round(float(recall_score(y_true, t_pred, average="macro", zero_division=0)), 4),
             "agreement_with_keras_pct": round(agree_pct, 2),
+            "mean_max_prob_diff": round(prob_diff, 6),
             "samples_evaluated": int(len(y_true)),
         })
 

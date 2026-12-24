@@ -16,8 +16,8 @@ streamlit run app/app.py
 ```
 
 ## Public Cloud Deployment (Bonus Track)
-This repository ships with [`../.streamlit/config.toml`](../.streamlit/config.toml) and a CPU-light [`../requirements-demo.txt`](../requirements-demo.txt) for zero-config deployment on **Streamlit Community Cloud** or **Hugging Face Spaces**:
+This repository ships with [`../.streamlit/config.toml`](../.streamlit/config.toml), [`requirements.txt`](requirements.txt) (resolved automatically when Main file path is `app/app.py`), and [`../requirements-demo.txt`](../requirements-demo.txt) for zero-config deployment on **Streamlit Community Cloud** or **Hugging Face Spaces**:
 1. Point Streamlit Community Cloud to repository `ohmarha5554-spec/PlantVillage` (`branch: main`).
-2. Set **Main file path** to `app/app.py`.
-3. Optionally point `packages`/`requirements` to `requirements-demo.txt` for fast cold starts (`tensorflow-cpu==2.16.2` + `streamlit==1.41.1`).
+2. Set **Main file path** to `app/app.py` (Streamlit Cloud automatically picks up `app/requirements.txt` with lightweight `tensorflow-cpu==2.16.2`).
+3. Set `output.final_model_url` in `configs/default_config.yaml` (or Streamlit secret `MODEL_URL` / env var `PLANTVILLAGE_MODEL_URL`) to the released `.keras` or `.tflite` asset URL so fresh cloud containers auto-download the trained weights on startup.
 4. Both `.keras` and quantized `.tflite` artifacts under `models/` are auto-discovered by `_discover_models()`.

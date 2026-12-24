@@ -6,7 +6,8 @@ Owner: Omar Hany Adel (24100597), Role 1: Tech Lead.
     python -m src.utils.reproduce
 
 Steps (each one is skipped when its output already exists):
-  1. Download PlantVillage (authors' GitHub repository by default, TFDS, or a local zip) into data/raw/plantvillage.
+  1. Download PlantVillage into data/raw/plantvillage from data.source in the config (the authors'
+     GitHub repository, which the committed results were produced from; or TFDS, or a local zip).
   2. Download the released final model (models/plant_disease_model.keras) from
      ``output.final_model_url`` in configs/default_config.yaml.
   3. Rebuild the same leak-free 70/15/15 split (fixed seed from the config) and check it.
@@ -22,11 +23,12 @@ from __future__ import annotations
 import argparse
 import json
 import time
-import urllib.request
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-from src.utils.config import PROJECT_ROOT, load_experiment_config
+import requests
+
+from src.utils.config import PROJECT_ROOT, load_experiment_config, resolve_raw_dir
 
 REFERENCE_KEYS = ("accuracy", "macro_f1", "macro_precision", "macro_recall", "macro_auc")
 
@@ -62,8 +64,15 @@ def ensure_model(model_path: Path, url: Optional[str]) -> None:
             "or pass --model-url."
         )
     model_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = model_path.with_suffix(model_path.suffix + ".tmp")
     print(f"[2/5] Downloading final model from {url} ...")
-    urllib.request.urlretrieve(url, model_path)
+    with requests.get(url, stream=True, timeout=180, allow_redirects=True) as resp:
+        resp.raise_for_status()
+        with open(tmp_path, "wb") as handle:
+            for chunk in resp.iter_content(chunk_size=1024 * 1024):
+                if chunk:
+                    handle.write(chunk)
+    tmp_path.replace(model_path)
     print(f"      saved {model_path} ({model_path.stat().st_size / 1e6:.1f} MB).")
 
 
@@ -73,7 +82,7 @@ def rebuild_split(config: Dict[str, Any]) -> Path:
 
     data_cfg = config.get("data", {})
     splits = data_cfg.get("splits", {})
-    raw_dir = PROJECT_ROOT / data_cfg.get("raw_dir", "data/raw/plantvillage")
+    raw_dir = resolve_raw_dir(data_cfg.get("raw_dir"))
     processed_dir = PROJECT_ROOT / data_cfg.get("processed_dir", "data/processed")
     skip_dups = bool(data_cfg.get("deduplication", {}).get("enable", True))
 
@@ -116,7 +125,12 @@ def main() -> None:
     parser.add_argument("--config", default="configs/default_config.yaml", help="Config with data/output settings")
     parser.add_argument("--model", default=None, help="Final model path (default: output.final_model_path)")
     parser.add_argument("--model-url", default=None, help="Override output.final_model_url")
-    parser.add_argument("--data-source", choices=["github", "tfds", "zip"], default="github", help="Where to get the images")
+    parser.add_argument(
+        "--data-source",
+        choices=["github", "tfds", "zip"],
+        default=None,
+        help="Where to get the images (default: data.source in the config, the source the final model was trained on)",
+    )
     parser.add_argument("--zip-path", default=None, help="Local PlantVillage zip when --data-source zip")
     parser.add_argument("--skip-baselines", action="store_true", help="Evaluate only the final model")
     parser.add_argument("--output-dir", default="experiments/evaluation_reproduced", help="Where to write the new metrics")
@@ -126,14 +140,25 @@ def main() -> None:
     config = load_experiment_config(PROJECT_ROOT / args.config)
     output_cfg = config.get("output", {})
     model_path = PROJECT_ROOT / (args.model or output_cfg.get("final_model_path", "models/plant_disease_model.keras"))
-    raw_dir = PROJECT_ROOT / config.get("data", {}).get("raw_dir", "data/raw/plantvillage")
+    raw_dir = resolve_raw_dir(config.get("data", {}).get("raw_dir"))
 
-    ensure_dataset(raw_dir, source=args.data_source, zip_path=args.zip_path)
+    data_source = args.data_source or str(config.get("data", {}).get("source", "github"))
+
+    t0 = time.time()
+    ensure_dataset(raw_dir, source=data_source, zip_path=args.zip_path)
+    print(f"      step 1 elapsed: {time.time() - t0:.1f}s")
+
+    t1 = time.time()
     ensure_model(model_path, args.model_url or output_cfg.get("final_model_url"))
+    print(f"      step 2 elapsed: {time.time() - t1:.1f}s")
+
+    t2 = time.time()
     processed_dir = rebuild_split(config)
+    print(f"      step 3 elapsed: {time.time() - t2:.1f}s")
 
     from src.evaluate import evaluate_test_set
 
+    t3 = time.time()
     print("[4/5] Evaluating on the held-out test set (used once, no tuning) ...")
     metrics = evaluate_test_set(
         model_path=str(model_path),
@@ -143,6 +168,7 @@ def main() -> None:
         output_dir=str(PROJECT_ROOT / args.output_dir),
         include_baselines=not args.skip_baselines,
     )
+    print(f"      step 4 elapsed: {time.time() - t3:.1f}s")
     reference = PROJECT_ROOT / output_cfg.get("eval_dir", "experiments/evaluation") / "test_metrics.json"
     ok = compare_with_reference(metrics, reference)
     print(f"Done in {(time.time() - start) / 60:.1f} min. Result: {'REPRODUCED' if ok else 'DIFFERS FROM REFERENCE'}")

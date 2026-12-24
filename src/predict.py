@@ -34,9 +34,9 @@ class PlantDiseasePredictor:
         class_names_path: Union[str, Path] = "models/class_names.json",
         preprocessing_config_path: Union[str, Path] = "models/preprocessing_config.json",
     ):
-        self.model_path = Path(model_path)
-        self.class_names_path = Path(class_names_path)
-        self.preprocessing_config_path = Path(preprocessing_config_path)
+        self.model_path = self._resolve_path(model_path)
+        self.class_names_path = self._resolve_path(class_names_path)
+        self.preprocessing_config_path = self._resolve_path(preprocessing_config_path)
         self.model = None
         self.interpreter = None
         self._tflite_input = None
@@ -46,6 +46,15 @@ class PlantDiseasePredictor:
         self.target_size: Tuple[int, int] = (224, 224)
         self.model_size_mb: float = 0.0
         self._load()
+
+    @staticmethod
+    def _resolve_path(path_value: Union[str, Path]) -> Path:
+        """Resolves path relative to CWD or falls back to PROJECT_ROOT."""
+        candidate = Path(path_value)
+        if candidate.is_absolute() or candidate.exists():
+            return candidate
+        rooted = PROJECT_ROOT / candidate
+        return rooted if rooted.exists() else candidate
 
     def _load(self) -> None:
         """Loads the serialized .keras or .tflite model, preprocessing metadata, and class names."""
@@ -119,19 +128,44 @@ class PlantDiseasePredictor:
             "top_k": predictions,
         }
 
+    @staticmethod
+    def _prepare_tflite_input(tensor: np.ndarray, input_details: Dict[str, Any]) -> np.ndarray:
+        """Casts or quantizes a float32 tensor to match the TFLite input tensor dtype."""
+        in_dtype = input_details["dtype"]
+        if in_dtype in (np.int8, np.uint8):
+            scale, zero_point = input_details.get("quantization", (0.0, 0))
+            if scale and scale > 0:
+                quantized = np.round(tensor / float(scale) + float(zero_point))
+                info = np.iinfo(in_dtype)
+                return np.clip(quantized, info.min, info.max).astype(in_dtype)
+        return tensor.astype(in_dtype)
+
+    @staticmethod
+    def _decode_tflite_output(raw_out: np.ndarray, output_details: Dict[str, Any]) -> np.ndarray:
+        """Dequantizes int8/uint8 TFLite probabilities back to float32 when quantized."""
+        out_dtype = output_details["dtype"]
+        if out_dtype in (np.int8, np.uint8):
+            scale, zero_point = output_details.get("quantization", (0.0, 0))
+            if scale and scale > 0:
+                return (raw_out.astype(np.float32) - float(zero_point)) * float(scale)
+        return np.asarray(raw_out, dtype=np.float32)
+
     def _predict_tensor(self, tensor: np.ndarray) -> np.ndarray:
         """Runs a forward pass using either Keras or TFLite backend."""
         if self.is_tflite and self.interpreter is not None:
-            in_dtype = self._tflite_input["dtype"]
             if tensor.shape[0] == 1:
-                self.interpreter.set_tensor(self._tflite_input["index"], tensor.astype(in_dtype))
+                prepared = self._prepare_tflite_input(tensor, self._tflite_input)
+                self.interpreter.set_tensor(self._tflite_input["index"], prepared)
                 self.interpreter.invoke()
-                return np.asarray(self.interpreter.get_tensor(self._tflite_output["index"]), dtype=np.float32)
+                raw = self.interpreter.get_tensor(self._tflite_output["index"])
+                return self._decode_tflite_output(raw, self._tflite_output)
             rows = []
             for i in range(tensor.shape[0]):
-                self.interpreter.set_tensor(self._tflite_input["index"], tensor[i : i + 1].astype(in_dtype))
+                prepared = self._prepare_tflite_input(tensor[i : i + 1], self._tflite_input)
+                self.interpreter.set_tensor(self._tflite_input["index"], prepared)
                 self.interpreter.invoke()
-                rows.append(np.asarray(self.interpreter.get_tensor(self._tflite_output["index"])[0], dtype=np.float32))
+                raw = self.interpreter.get_tensor(self._tflite_output["index"])[0]
+                rows.append(self._decode_tflite_output(raw, self._tflite_output))
             return np.vstack(rows)
         return self.model.predict(tensor, verbose=0)
 

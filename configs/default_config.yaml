@@ -6,6 +6,12 @@ seeds: [42, 123, 999]
 
 # Dataset specifications
 data:
+  # Where src.utils.reproduce fetches the images. The results in experiments/evaluation come from the
+  # authors' GitHub copy, which includes leaf-map.json (photos of one leaf stay in one split). TFDS
+  # re-encodes and renames the files, so it gives a different split and different test metrics.
+  source: "github"
+  # Default location. src.utils.config.resolve_raw_dir also accepts the PLANTVILLAGE_DATA_DIR
+  # environment variable and ~/PlantVillage_data/raw/plantvillage.
   raw_dir: "data/raw/plantvillage"
   processed_dir: "data/processed"
   image_size: [224, 224]
