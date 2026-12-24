@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PlantVillage Leaf Disease Classifier</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌿</text></svg>">
+<style>
+:root{--bg:#f6f8f5;--card:#fff;--ink:#1b2822;--mute:#5a6a61;--line:#d9e3da;--green:#2e7d32;--soft:#e6f0e6;--red:#b3261e;--amber:#8a5a00}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,"Segoe UI",sans-serif}
+main{max-width:1040px;margin:auto;padding:32px 16px 64px}
+h1{font-size:1.8rem;line-height:1.2;margin:0 0 4px}h2{font-size:1.1rem;margin:32px 0 10px}p{margin:0}
+.mute{color:var(--mute);font-size:.9rem}
+#drop{display:block;margin-top:24px;padding:32px 16px;border:2px dashed #9dbb9f;border-radius:12px;background:var(--card);text-align:center;cursor:pointer}
+#drop.over,#drop:hover{background:var(--soft)}#drop:focus-within{outline:3px solid var(--green)}
+#drop strong{color:var(--green)}#file{position:absolute;opacity:0;width:1px;height:1px}
+.row{display:flex;flex-wrap:wrap;gap:10px}
+.sample{width:92px;height:92px;padding:0;border:2px solid var(--line);border-radius:8px;overflow:hidden;cursor:pointer;background:none}
+.sample.fail{border-color:var(--red)}.sample:hover,.sample:focus-visible{outline:3px solid var(--green)}
+.sample img{width:100%;height:100%;object-fit:cover;display:block}
+.stats{display:flex;flex-wrap:wrap;gap:8px 32px;padding:14px 18px;background:var(--card);border:1px solid var(--line);border-radius:12px}
+.stats b{display:block;font-size:1.35rem;font-variant-numeric:tabular-nums}
+.card{display:grid;grid-template-columns:200px 1fr;gap:20px;margin-bottom:14px;padding:16px;background:var(--card);border:1px solid var(--line);border-radius:12px}
+.card>img{width:200px;height:200px;object-fit:cover;border-radius:8px;background:var(--soft)}
+.card h3{margin:0;font-size:1.2rem;overflow-wrap:anywhere}
+.bar{display:grid;grid-template-columns:minmax(0,1fr) 34% 62px;gap:10px;align-items:center;font-size:.9rem;margin-top:5px}
+.bar i{display:block;height:8px;border-radius:4px;background:var(--green)}.bar u{background:var(--soft);border-radius:4px}
+.bar span:last-child{text-align:right;font-variant-numeric:tabular-nums}
+label.true{display:block;margin-top:14px;font-size:.9rem}
+select{max-width:100%;font:inherit;padding:5px;border:1px solid #9aa89f;border-radius:6px;background:#fff;color:inherit}
+.ok{color:var(--green);font-weight:600}.bad{color:var(--red);font-weight:600}.warn{color:var(--amber)}
+@media(max-width:600px){.card{grid-template-columns:1fr}.card>img{width:100%;height:220px}}
+</style>
+</head>
+<body>
+<main>
+<h1>PlantVillage Leaf Disease Classifier</h1>
+<p class="mute">AIE231 Neural Networks. Recognises 38 healthy and diseased conditions of 14 crops from a leaf photo.</p>
+
+<label id="drop"><input id="file" type="file" accept="image/*" multiple>
+<strong>Choose leaf photos</strong> or drop them here<br><span class="mute">One leaf per photo on a plain background works best. You can pick several.</span></label>
+
+<div id="sampleBox" hidden><h2>Or try a leaf from the held-out test set</h2><div class="row" id="samples"></div>
+<p class="mute" style="margin-top:8px">Red border: the trained model got this leaf wrong in the test.</p></div>
+
+<h2>Your trials</h2>
+<div class="stats" aria-live="polite"><div><span class="mute">Photos</span><b id="n">0</b></div><div><span class="mute">With a known class</span><b id="known">0</b></div><div><span class="mute">Correct</span><b id="right">0</b></div><div><span class="mute">Accuracy</span><b id="acc">-</b></div></div>
+<p class="mute" style="margin:8px 0 14px">Pick the correct class under a result to count it in the accuracy.</p>
+<div id="results"></div>
+
+<div id="testBox" hidden><h2>Result on the test set</h2><div class="stats" id="test"></div><p class="mute" id="note" style="margin-top:8px"></p></div>
+<p class="mute" style="margin-top:32px">Educational project, not agricultural advice. Photos are sent to the server for the prediction and are not stored.</p>
+</main>
+<script>
+const $=id=>document.getElementById(id), trials=[]; let classes=[];
+const pretty=c=>c.replace("___",": ").replace(/_+/g," ").trim(), pct=x=>(100*x).toFixed(1)+"%";
+const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e};
+
+function tally(){const k=trials.filter(t=>t.pred&&t.truth),r=k.filter(t=>t.pred===t.truth).length;
+  $("n").textContent=trials.filter(t=>t.pred).length;$("known").textContent=k.length;$("right").textContent=r;$("acc").textContent=k.length?pct(r/k.length):"-"}
+
+// Photos above the server's limit are made smaller first; others are sent unchanged.
+async function shrink(blob){if(blob.size<=4e6)return blob;
+  const b=await createImageBitmap(blob),s=Math.min(1,1600/Math.max(b.width,b.height)),c=document.createElement("canvas");
+  c.width=Math.round(b.width*s);c.height=Math.round(b.height*s);c.getContext("2d").drawImage(b,0,0,c.width,c.height);
+  return new Promise(r=>c.toBlob(r,"image/jpeg",.95))}
+
+async function run(blob,truth){
+  const t={truth:truth||""},card=el("article",null,"card"),img=el("img"),box=el("div");trials.push(t);
+  img.src=URL.createObjectURL(blob);img.alt="Leaf photo";box.append(el("p","Predicting... the first photo can take several seconds.","mute"));card.append(img,box);$("results").prepend(card);
+  try{
+    const res=await fetch("/api/predict",{method:"POST",headers:{"Content-Type":"application/octet-stream"},body:await shrink(blob)});
+    const d=await res.json().catch(()=>({}));if(!res.ok)throw Error(d.error||"The server did not answer ("+res.status+"). Try again.");
+    t.pred=d.top[0].class_name;box.replaceChildren(el("h3",pretty(t.pred)));
+    box.append(el("p","Confidence "+pct(d.top[0].confidence)+", computed in "+d.inference_time_ms+" ms","mute"));
+    if(d.top[0].confidence<.6)box.append(el("p","Low confidence: do not trust this result. Retake the photo with one leaf on a plain background.","warn"));
+    for(const p of d.top){const r=el("div",null,"bar"),u=el("u"),i=el("i");i.style.width=100*p.confidence+"%";u.append(i);r.append(el("span",pretty(p.class_name)),u,el("span",pct(p.confidence)));box.append(r)}
+    const l=el("label","Correct class: ","true"),s=el("select"),v=el("span");s.append(new Option("not known",""));
+    for(const c of classes)s.append(new Option(pretty(c),c));s.value=t.truth;
+    const mark=()=>{t.truth=s.value;v.textContent=t.truth?(t.truth===t.pred?" Correct":" Wrong"):"";v.className=t.truth===t.pred?"ok":"bad";tally()};
+    s.onchange=mark;l.append(s,v);box.append(l);mark();
+  }catch(e){box.replaceChildren(el("p",e.name==="InvalidStateError"?"This file could not be read as an image.":e.message,"bad"))}
+}
+async function add(files){for(const f of files)await run(f)}
+$("file").onchange=e=>{const f=[...e.target.files];e.target.value="";add(f)};
+for(const n of["dragover","dragleave","drop"])$("drop").addEventListener(n,e=>{e.preventDefault();$("drop").classList.toggle("over",n==="dragover");if(n==="drop")add([...e.dataTransfer.files])});
+
+fetch("demo.json").then(r=>r.json()).then(d=>{classes=d.classes;
+  for(const s of d.samples){const b=el("button",null,"sample"+(s.failure?" fail":"")),i=el("img");i.src=s.file;i.alt=pretty(s.true_class);b.title="True class: "+i.alt;b.append(i);
+    b.onclick=async()=>run(await(await fetch(s.file)).blob(),s.true_class);$("samples").append(b)}
+  $("sampleBox").hidden=!d.samples.length;
+  for(const[k,v]of[["Accuracy",pct(d.test.accuracy)],["Macro-F1",d.test.macro_f1.toFixed(4)],["Test leaves",d.test_images.toLocaleString("en")]]){const x=el("div");x.append(el("span",k,"mute"),el("b",v));$("test").append(x)}
+  const c=d.compressed_check;$("note").textContent=d.model+". These figures are for the full model. This site runs a "+d.size_mb+" MB compressed copy, which gave the same answer on "+pct(c.agreement)+" of "+c.images+" validation leaves. Photos taken in a field are harder than these laboratory photos.";
+  $("testBox").hidden=false});
+</script>
+</body>
+</html>

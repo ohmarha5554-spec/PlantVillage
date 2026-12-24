@@ -393,6 +393,27 @@ def _discover_samples() -> list[Path]:
     )
 
 
+def _render_trial_accuracy(file_id: str, predicted: str, class_names: list[str]) -> None:
+    """Lets the user mark the correct class of an upload and shows the accuracy over their own trials."""
+    trials = st.session_state.setdefault("trials", {})
+    truth = st.selectbox(
+        "Correct class (optional, to measure accuracy on your own photos)",
+        options=[""] + class_names,
+        format_func=lambda c: " - ".join(parse_class_label(c)) if c else "Not known",
+        key=f"truth_{file_id}",
+    )
+    if truth:
+        trials[file_id] = truth == predicted
+        (st.success if trials[file_id] else st.error)("Correct" if trials[file_id] else "Wrong")
+    else:
+        trials.pop(file_id, None)
+    model = file_id.rsplit("|", 1)[0]
+    marked = [ok for key, ok in trials.items() if key.rsplit("|", 1)[0] == model]  # this model only
+    if marked:
+        st.metric("Accuracy on your photos", f"{sum(marked) / len(marked):.1%}", f"{sum(marked)} of {len(marked)} correct",
+                  delta_color="off")
+
+
 def main() -> None:
     """Launches the Streamlit leaf screening, evaluation, and bonus dashboard."""
     st.markdown('<div class="main-header">🌿 PlantVillage Leaf Disease Classifier</div>', unsafe_allow_html=True)
@@ -485,6 +506,7 @@ def main() -> None:
         col1, col2 = st.columns([1, 1.2])
         active_image = None
         selected_failure_meta = None
+        upload_id = None
 
         with col1:
             st.subheader("1. Select or Upload Leaf Image")
@@ -502,6 +524,7 @@ def main() -> None:
                 if uploaded_file is not None:
                     active_image = _open_image(uploaded_file)
                     if active_image is not None:
+                        upload_id = f"{selected_model}|{uploaded_file.file_id}"
                         st.image(active_image, caption="Uploaded Leaf Specimen", use_container_width=True)
                 else:
                     st.info("👆 Upload an unseen leaf image (.jpg, .jpeg, .png) to run inference.")
@@ -576,6 +599,9 @@ def main() -> None:
                 col_m1.metric("Confidence", f"{results['confidence']:.2%}")
                 col_m2.metric("Latency", f"{results['inference_time_ms']} ms")
                 col_m3.metric("Model Footprint", f"{results['model_size_mb']} MB")
+
+                if upload_id:
+                    _render_trial_accuracy(upload_id, results["predicted_class"], predictor.class_names)
 
                 if compare_tflite_path:
                     lite_predictor = load_predictor(compare_tflite_path)

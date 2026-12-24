@@ -48,6 +48,24 @@ class TestDatasetLocation(unittest.TestCase):
         self.assertEqual(leaking, [])
 
 
+class TestWebDemo(unittest.TestCase):
+    """The Vercel function cannot import src.data, so its own preprocessing must stay identical."""
+
+    def test_preprocessing_matches_the_project(self):
+        import importlib.util
+
+        from PIL import Image
+
+        from src.data import preprocess_pil_image
+
+        spec = importlib.util.spec_from_file_location("web_predict", REPO_ROOT / "web" / "api" / "predict.py")
+        web = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(web)
+        pixels = np.random.default_rng(0).integers(0, 256, (300, 411, 3), dtype=np.uint8)
+        for image in (Image.fromarray(pixels), Image.fromarray(pixels).convert("RGBA"), Image.fromarray(pixels[..., 0])):
+            np.testing.assert_array_equal(web.preprocess(image), preprocess_pil_image(image))
+
+
 class TestFeatureCache(unittest.TestCase):
     """An interrupted extraction continues, and a partial training cache is a usable random sample."""
 

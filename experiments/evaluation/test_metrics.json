@@ -1,0 +1,30 @@
+{
+  "model": "Model B: frozen ResNet-50",
+  "test_samples": 8210,
+  "macro_f1": 0.977823321684606,
+  "accuracy": 0.9830694275274056,
+  "macro_recall": 0.9794783321371924,
+  "macro_precision": 0.9767169140917108,
+  "macro_auc": 0.9997844010232668,
+  "micro_auc": 0.9998419710774671,
+  "avg_inference_ms": 109.382,
+  "model_size_mb": 94.642,
+  "error_analysis": {
+    "total_test_samples": 8210,
+    "total_misclassified": 139,
+    "samples_inspected_in_grid": 20,
+    "failure_categories": {
+      "Same-Crop Disease Confusion": 98,
+      "Healthy vs Diseased (False Positive)": 8,
+      "Cross-Crop Visual Confusion": 28,
+      "Healthy vs Diseased (False Negative)": 5
+    },
+    "most_common_confusion": {
+      "true_class": "Corn_(maize)___Northern_Leaf_Blight",
+      "predicted_class": "Corn_(maize)___Cercospora_leaf_spot Gray_leaf_spot",
+      "failure_category": "Same-Crop Disease Confusion",
+      "count": 17,
+      "proposed_fix": "Collect higher-resolution lesion crops and apply fine-grained color/contrast augmentation plus class-balanced focal weighting between 'Corn_(maize)___Northern_Leaf_Blight' and 'Corn_(maize)___Cercospora_leaf_spot Gray_leaf_spot'."
+    }
+  }
+}
