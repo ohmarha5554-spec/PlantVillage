@@ -145,6 +145,26 @@ class TestHeadStudy(unittest.TestCase):
                 changed[SECTION[factor]][factor] = self.config[SECTION[factor]][factor]
                 self.assertEqual(changed, self.config)
 
+    def test_finished_run_matches_only_the_same_settings(self):
+        from src import train
+        from src.utils.frozen_head import finished_run, with_factor
+
+        row = {
+            "run_id": "R", "learning_rate": 0.001, "batch_size": 32, "optimizer": "adam", "dense_units": 512,
+            "dropout_rate": 0.5, "class_weights": True, "epochs": 7, "random_seed": 42, "training_time_sec": 1.5,
+            "train_loss": 0.2, "train_acc": 0.9, "val_loss": 0.1, "val_acc": 0.97, "val_macro_f1": 0.96,
+            "notes": "Head on cached frozen features; 100 of 100 training images",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "log.csv"
+            self.assertIsNone(finished_run(self.config, 42, "R", 100, log))
+            train.append_experiment_log(row, log_path=log)
+            self.assertEqual(finished_run(self.config, 42, "R", 100, log)["val_macro_f1"], 0.96)
+            self.assertIsNone(finished_run(self.config, 42, "R", 50, log))
+            self.assertIsNone(finished_run(self.config, 123, "R", 100, log))
+            for factor, value in (("batch_size", 64), ("use_class_weights", False), ("optimizer", "sgd")):
+                self.assertIsNone(finished_run(with_factor(self.config, factor, value), 42, "R", 100, log))
+
     def test_selection_uses_validation_macro_f1(self):
         from src.utils.frozen_head import select_config
 

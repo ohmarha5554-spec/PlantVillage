@@ -13,6 +13,7 @@ The head has the same layers as Model B (Dense, Dropout, softmax). After trainin
 copied into the complete Model B, so the saved file takes raw images like every other model.
 Every run is appended to experiments/experiment_log.csv. --study and --final read only the training
 and validation splits; --test scores the saved model once on the test split, after the choice is made.
+An interrupted --study continues with the runs that are not in the log yet, and no run is logged twice.
 """
 from __future__ import annotations
 
@@ -31,7 +32,7 @@ from sklearn.metrics import f1_score, recall_score
 from sklearn.utils.class_weight import compute_class_weight
 
 from src.train import append_experiment_log, get_optimizer, plot_and_save_curves, set_global_seeds
-from src.utils.config import CURVES_DIR, PROJECT_ROOT, load_experiment_config, project_path
+from src.utils.config import CURVES_DIR, EXPERIMENT_LOG_PATH, PROJECT_ROOT, load_experiment_config, project_path
 from src.utils.feature_cache import build_feature_extractor, extract_split, load_split
 
 CONFIG_PATH = PROJECT_ROOT / "configs" / "frozen_head_study.yaml"
@@ -66,6 +67,37 @@ def with_factor(config: Dict[str, Any], factor: str, value: Any) -> Dict[str, An
     changed = copy.deepcopy(config)
     changed[SECTION[factor]][factor] = value
     return changed
+
+
+def finished_run(
+    config: Dict[str, Any], seed: int, run_id: str, train_images: int, log_path: Path = EXPERIMENT_LOG_PATH
+) -> Dict[str, Any] | None:
+    """Logged result of this exact run (same ID, settings, seed and number of training images), or None."""
+    wanted = {
+        "learning_rate": float(config["training"]["learning_rate"]),
+        "batch_size": int(config["training"]["batch_size"]),
+        "optimizer": config["training"]["optimizer"],
+        "dense_units": int(config["model"]["dense_units"]),
+        "dropout_rate": float(config["model"]["dropout_rate"]),
+        "class_weights": bool(config["data"]["use_class_weights"]),
+        "random_seed": int(seed),
+    }
+    metrics = ("train_loss", "train_acc", "val_loss", "val_acc", "val_macro_f1", "training_time_sec")
+    # Rows of a log that was locked by another program wait in the pending file.
+    for path in (log_path, log_path.with_name(f"{log_path.stem}_pending.csv")):
+        if not path.is_file():
+            continue
+        log = pd.read_csv(path, dtype=str, keep_default_na=False)
+        for _, row in log[log["run_id"] == run_id].iterrows():
+            same = all(
+                row[k] == str(v) if isinstance(v, (str, bool)) else row[k] != "" and float(row[k]) == v
+                for k, v in wanted.items()
+            )
+            if same and f"; {train_images} of " in row["notes"]:
+                seed_value = wanted.pop("random_seed")
+                return {"run_id": run_id, "seed": seed_value, **wanted, "epochs": int(row["epochs"]),
+                        **{k: float(row[k]) for k in metrics}, "train_images": train_images}
+    return None
 
 
 def train_head(
@@ -136,6 +168,14 @@ def train_head(
     pd.DataFrame(history).to_csv(RESULTS_DIR / f"{run_id}_epochs.csv", index=False)
     plot_and_save_curves(history, RESULTS_DIR / "curves", run_id)
 
+    print(f"{run_id}: val macro-F1 {result['val_macro_f1']:.4f}, val acc {result['val_acc']:.4f}, "
+          f"val loss {result['val_loss']:.4f}, {seconds:.0f}s", flush=True)
+    result = {**result, "head": head, "val_pred": pred}
+    logged = finished_run(config, seed, run_id, len(y_train))
+    if logged:
+        print(f"{run_id} is already in the log with val macro-F1 {logged['val_macro_f1']:.4f}; not logged again.")
+        return result
+
     backbone_params = 23_587_712  # ResNet-50 without top, counted by hand in report/param_count.md
     append_experiment_log({
         **{k: result[k] for k in ("run_id", "learning_rate", "batch_size", "optimizer", "dense_units",
@@ -150,9 +190,7 @@ def train_head(
         "notes": f"Head on cached frozen features; {len(y_train)} of {train_total} training images; "
                  "time excludes feature extraction",
     })
-    print(f"{run_id}: val macro-F1 {result['val_macro_f1']:.4f}, val acc {result['val_acc']:.4f}, "
-          f"val loss {result['val_loss']:.4f}, {seconds:.0f}s", flush=True)
-    return {**result, "head": head, "val_pred": pred}
+    return result
 
 
 def _load_data(config: Dict[str, Any]) -> Tuple[Split, Split, int]:
@@ -189,12 +227,18 @@ def run_study(config: Dict[str, Any], author: str) -> pd.DataFrame:
     """Reference run plus one run per value in config['study'], each changing a single factor."""
     train, val, total = _load_data(config)
     seed = int(config["random_seed"])
+    # The reference is always trained: its validation predictions are needed for the recall comparison.
     reference = train_head(config, seed, "FH_REF", author, train, val, total)
     rows: List[Dict[str, Any]] = [{"factor": "reference", **reference}]
     for factor, values in config["study"].items():
         for value in values:
             run_id = f"FH_{SHORT[factor]}_{str(value).upper()}"
-            res = train_head(with_factor(config, factor, value), seed, run_id, author, train, val, total)
+            changed = with_factor(config, factor, value)
+            res = None if factor == "use_class_weights" else finished_run(changed, seed, run_id, len(train[1]))
+            if res:
+                print(f"{run_id}: finished earlier, val macro-F1 {res['val_macro_f1']:.4f}", flush=True)
+            else:
+                res = train_head(changed, seed, run_id, author, train, val, total)
             rows.append({"factor": factor, **res})
             if factor == "use_class_weights":
                 _save_recall_comparison(reference["val_pred"], res["val_pred"], val[1], train[1])
