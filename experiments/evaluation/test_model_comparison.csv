@@ -1,4 +1,4 @@
-model,parameters,test_samples,accuracy,macro_precision,macro_recall,macro_f1,macro_auc_ovr,notes
-Majority baseline (Trivial),0,8151,0.1013,0.0027,0.0263,0.0048,,Measured on 70/15/15 held-out test split (PR #13 / 05_baselines_and_model_a.ipynb)
-Logistic regression (32x32 pixels),116774,8151,0.7079,0.6276,0.6198,0.6198,,Measured on 70/15/15 held-out test split (PR #13 / 05_baselines_and_model_a.ipynb)
-"VGG16 Transfer (Frozen Base, lr=0.001, bs=32, 5 ep)",14855782,8146,0.9439,0.9341,0.937,0.9327,0.9992,"3-seed Val Macro-F1=0.9201±0.0058 (seeds 21,42,84)"
+model,test_samples,macro_f1,accuracy,macro_recall,macro_precision,macro_auc,micro_auc,avg_inference_ms,model_size_mb
+Model B: frozen ResNet-50,8210,0.977823321684606,0.9830694275274056,0.9794783321371924,0.9767169140917108,0.9997844010232668,0.9998419710774671,109.382,94.642
+Majority baseline (Trivial),8210,0.0054017982983472455,0.11437271619975639,0.02631578947368421,0.003009808321046221,0.5,0.5452184218323073,0.0,0.0
+Logistic regression (32x32 pixels),8210,0.6106797945145849,0.7059683313032886,0.602888999002749,0.6320415114570439,0.9707086477420379,0.9788992276795095,0.0,0.0

@@ -1,0 +1,30 @@
+{
+  "model": "Logistic regression (32x32 pixels)",
+  "test_samples": 8210,
+  "macro_f1": 0.6106797945145849,
+  "accuracy": 0.7059683313032886,
+  "macro_recall": 0.602888999002749,
+  "macro_precision": 0.6320415114570439,
+  "macro_auc": 0.9707086477420379,
+  "micro_auc": 0.9788992276795095,
+  "avg_inference_ms": 0.0,
+  "model_size_mb": 0.0,
+  "error_analysis": {
+    "total_test_samples": 8210,
+    "total_misclassified": 2414,
+    "samples_inspected_in_grid": 20,
+    "failure_categories": {
+      "Cross-Crop Visual Confusion": 1180,
+      "Same-Crop Disease Confusion": 513,
+      "Healthy vs Diseased (False Positive)": 307,
+      "Healthy vs Diseased (False Negative)": 414
+    },
+    "most_common_confusion": {
+      "true_class": "Pepper,_bell___healthy",
+      "predicted_class": "Soybean___healthy",
+      "failure_category": "Cross-Crop Visual Confusion",
+      "count": 41,
+      "proposed_fix": "Enforce crop-conditioned multi-task supervision or leaf-shape augmentation to separate 'Pepper,_bell___healthy' from visually similar symptoms in 'Soybean___healthy'."
+    }
+  }
+}

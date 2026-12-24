@@ -1,0 +1,567 @@
+true_class,predicted_class,failure_category,count
+"Pepper,_bell___healthy",Soybean___healthy,Cross-Crop Visual Confusion,41
+Orange___Haunglongbing_(Citrus_greening),Tomato___Tomato_Yellow_Leaf_Curl_Virus,Cross-Crop Visual Confusion,39
+Tomato___Bacterial_spot,Soybean___healthy,Healthy vs Diseased (False Negative),37
+Corn_(maize)___Cercospora_leaf_spot Gray_leaf_spot,Corn_(maize)___Northern_Leaf_Blight,Same-Crop Disease Confusion,28
+Tomato___Tomato_Yellow_Leaf_Curl_Virus,Tomato___Bacterial_spot,Same-Crop Disease Confusion,28
+Peach___Bacterial_spot,Tomato___Late_blight,Cross-Crop Visual Confusion,28
+Grape___Esca_(Black_Measles),Grape___Black_rot,Same-Crop Disease Confusion,27
+Tomato___Bacterial_spot,Tomato___Tomato_Yellow_Leaf_Curl_Virus,Same-Crop Disease Confusion,25
+Tomato___Early_blight,Tomato___Bacterial_spot,Same-Crop Disease Confusion,25
+Tomato___Target_Spot,Tomato___Spider_mites Two-spotted_spider_mite,Same-Crop Disease Confusion,23
+Cherry_(including_sour)___Powdery_mildew,Tomato___Tomato_Yellow_Leaf_Curl_Virus,Cross-Crop Visual Confusion,22
+"Pepper,_bell___Bacterial_spot",Orange___Haunglongbing_(Citrus_greening),Cross-Crop Visual Confusion,21
+Tomato___Septoria_leaf_spot,Blueberry___healthy,Healthy vs Diseased (False Negative),21
+Grape___Black_rot,Grape___Esca_(Black_Measles),Same-Crop Disease Confusion,20
+Tomato___Tomato_Yellow_Leaf_Curl_Virus,Orange___Haunglongbing_(Citrus_greening),Cross-Crop Visual Confusion,20
+Cherry_(including_sour)___Powdery_mildew,Cherry_(including_sour)___healthy,Healthy vs Diseased (False Negative),19
+Cherry_(including_sour)___Powdery_mildew,Orange___Haunglongbing_(Citrus_greening),Cross-Crop Visual Confusion,18
+"Pepper,_bell___Bacterial_spot",Tomato___Septoria_leaf_spot,Cross-Crop Visual Confusion,18
+Peach___Bacterial_spot,Tomato___Bacterial_spot,Cross-Crop Visual Confusion,17
+Grape___healthy,Soybean___healthy,Cross-Crop Visual Confusion,17
+Peach___Bacterial_spot,Tomato___Leaf_Mold,Cross-Crop Visual Confusion,17
+Cherry_(including_sour)___healthy,Tomato___Tomato_Yellow_Leaf_Curl_Virus,Healthy vs Diseased (False Positive),16
+Tomato___Bacterial_spot,Tomato___Late_blight,Same-Crop Disease Confusion,16
+Tomato___Leaf_Mold,Peach___Bacterial_spot,Cross-Crop Visual Confusion,16
+Tomato___Target_Spot,Tomato___healthy,Healthy vs Diseased (False Negative),16
+Tomato___Late_blight,Strawberry___Leaf_scorch,Cross-Crop Visual Confusion,15
+Peach___Bacterial_spot,Apple___healthy,Healthy vs Diseased (False Negative),14
+Apple___healthy,Blueberry___healthy,Cross-Crop Visual Confusion,14
+Blueberry___healthy,Tomato___Septoria_leaf_spot,Healthy vs Diseased (False Positive),14
+Tomato___Leaf_Mold,Tomato___Spider_mites Two-spotted_spider_mite,Same-Crop Disease Confusion,14
+Raspberry___healthy,"Pepper,_bell___healthy",Cross-Crop Visual Confusion,13
+Tomato___Spider_mites Two-spotted_spider_mite,Tomato___Target_Spot,Same-Crop Disease Confusion,13
+Tomato___Tomato_Yellow_Leaf_Curl_Virus,Tomato___Spider_mites Two-spotted_spider_mite,Same-Crop Disease Confusion,13
+Tomato___Early_blight,Tomato___Late_blight,Same-Crop Disease Confusion,13
+Tomato___Late_blight,Corn_(maize)___Common_rust_,Cross-Crop Visual Confusion,13
+Tomato___Early_blight,Tomato___Target_Spot,Same-Crop Disease Confusion,13
+Tomato___Septoria_leaf_spot,Peach___Bacterial_spot,Cross-Crop Visual Confusion,12
+Tomato___Spider_mites Two-spotted_spider_mite,Tomato___healthy,Healthy vs Diseased (False Negative),12
+Blueberry___healthy,Apple___healthy,Cross-Crop Visual Confusion,12
+Tomato___Leaf_Mold,Apple___healthy,Healthy vs Diseased (False Negative),12
+Orange___Haunglongbing_(Citrus_greening),Tomato___Spider_mites Two-spotted_spider_mite,Cross-Crop Visual Confusion,12
+Raspberry___healthy,Tomato___Tomato_Yellow_Leaf_Curl_Virus,Healthy vs Diseased (False Positive),12
+Blueberry___healthy,Tomato___Leaf_Mold,Healthy vs Diseased (False Positive),12
+Apple___healthy,Soybean___healthy,Cross-Crop Visual Confusion,12
+Corn_(maize)___Northern_Leaf_Blight,Peach___Bacterial_spot,Cross-Crop Visual Confusion,12
+Tomato___Late_blight,Peach___Bacterial_spot,Cross-Crop Visual Confusion,12
+Tomato___Late_blight,"Pepper,_bell___Bacterial_spot",Cross-Crop Visual Confusion,12
+Cherry_(including_sour)___healthy,Soybean___healthy,Cross-Crop Visual Confusion,11
+Corn_(maize)___Northern_Leaf_Blight,Squash___Powdery_mildew,Cross-Crop Visual Confusion,11
+Apple___healthy,Tomato___healthy,Cross-Crop Visual Confusion,11
+Tomato___Septoria_leaf_spot,Tomato___Tomato_mosaic_virus,Same-Crop Disease Confusion,11
+Tomato___Leaf_Mold,Tomato___Septoria_leaf_spot,Same-Crop Disease Confusion,11
+Apple___Cedar_apple_rust,Tomato___Tomato_Yellow_Leaf_Curl_Virus,Cross-Crop Visual Confusion,11
+Tomato___healthy,Tomato___Target_Spot,Healthy vs Diseased (False Positive),11
+Tomato___Late_blight,Apple___healthy,Healthy vs Diseased (False Negative),10
+Tomato___healthy,Tomato___Late_blight,Healthy vs Diseased (False Positive),10
+Potato___Late_blight,Apple___healthy,Healthy vs Diseased (False Negative),10
+Tomato___Late_blight,Potato___Early_blight,Cross-Crop Visual Confusion,10
+Apple___Cedar_apple_rust,Cherry_(including_sour)___Powdery_mildew,Cross-Crop Visual Confusion,10
+Potato___Late_blight,Orange___Haunglongbing_(Citrus_greening),Cross-Crop Visual Confusion,10
+"Pepper,_bell___Bacterial_spot","Pepper,_bell___healthy",Healthy vs Diseased (False Negative),10
+Tomato___Septoria_leaf_spot,Tomato___Leaf_Mold,Same-Crop Disease Confusion,10
+Squash___Powdery_mildew,Corn_(maize)___Northern_Leaf_Blight,Cross-Crop Visual Confusion,9
+Tomato___Spider_mites Two-spotted_spider_mite,Tomato___Septoria_leaf_spot,Same-Crop Disease Confusion,9
+Cherry_(including_sour)___Powdery_mildew,Grape___healthy,Healthy vs Diseased (False Negative),9
+Soybean___healthy,Apple___healthy,Cross-Crop Visual Confusion,9
+Tomato___Septoria_leaf_spot,Tomato___Late_blight,Same-Crop Disease Confusion,9
+Potato___Late_blight,Potato___Early_blight,Same-Crop Disease Confusion,9
+Blueberry___healthy,Soybean___healthy,Cross-Crop Visual Confusion,9
+Tomato___Late_blight,Tomato___Early_blight,Same-Crop Disease Confusion,9
+Apple___healthy,Tomato___Late_blight,Healthy vs Diseased (False Positive),9
+Tomato___Tomato_mosaic_virus,Tomato___Septoria_leaf_spot,Same-Crop Disease Confusion,9
+Orange___Haunglongbing_(Citrus_greening),"Pepper,_bell___Bacterial_spot",Cross-Crop Visual Confusion,8
+Tomato___Bacterial_spot,Tomato___healthy,Healthy vs Diseased (False Negative),8
+Tomato___Spider_mites Two-spotted_spider_mite,Orange___Haunglongbing_(Citrus_greening),Cross-Crop Visual Confusion,8
+Cherry_(including_sour)___healthy,Orange___Haunglongbing_(Citrus_greening),Healthy vs Diseased (False Positive),8
+Grape___Black_rot,Tomato___Tomato_Yellow_Leaf_Curl_Virus,Cross-Crop Visual Confusion,8
+Potato___Early_blight,Strawberry___Leaf_scorch,Cross-Crop Visual Confusion,8
+Tomato___Target_Spot,Tomato___Late_blight,Same-Crop Disease Confusion,8
+Apple___Black_rot,Strawberry___healthy,Healthy vs Diseased (False Negative),8
+Tomato___Early_blight,Soybean___healthy,Healthy vs Diseased (False Negative),8
+Potato___Late_blight,"Pepper,_bell___Bacterial_spot",Cross-Crop Visual Confusion,8
+Corn_(maize)___Northern_Leaf_Blight,Corn_(maize)___Cercospora_leaf_spot Gray_leaf_spot,Same-Crop Disease Confusion,8
+Potato___healthy,"Pepper,_bell___healthy",Cross-Crop Visual Confusion,8
+Tomato___Late_blight,Grape___Esca_(Black_Measles),Cross-Crop Visual Confusion,8
+Squash___Powdery_mildew,Cherry_(including_sour)___Powdery_mildew,Cross-Crop Visual Confusion,7
+Potato___Late_blight,Tomato___Late_blight,Cross-Crop Visual Confusion,7
+Tomato___Spider_mites Two-spotted_spider_mite,Tomato___Bacterial_spot,Same-Crop Disease Confusion,7
+Tomato___Late_blight,Tomato___healthy,Healthy vs Diseased (False Negative),7
+Tomato___Late_blight,Tomato___Bacterial_spot,Same-Crop Disease Confusion,7
+Corn_(maize)___Northern_Leaf_Blight,Tomato___Late_blight,Cross-Crop Visual Confusion,7
+Tomato___Late_blight,Potato___Late_blight,Cross-Crop Visual Confusion,7
+Grape___Leaf_blight_(Isariopsis_Leaf_Spot),Grape___Black_rot,Same-Crop Disease Confusion,7
+Peach___Bacterial_spot,Orange___Haunglongbing_(Citrus_greening),Cross-Crop Visual Confusion,7
+Peach___healthy,Peach___Bacterial_spot,Healthy vs Diseased (False Positive),7
+Potato___Early_blight,Tomato___Septoria_leaf_spot,Cross-Crop Visual Confusion,7
+Peach___Bacterial_spot,Cherry_(including_sour)___Powdery_mildew,Cross-Crop Visual Confusion,7
+Blueberry___healthy,Strawberry___healthy,Cross-Crop Visual Confusion,7
+Potato___Early_blight,Tomato___Late_blight,Cross-Crop Visual Confusion,7
+Tomato___Early_blight,Apple___healthy,Healthy vs Diseased (False Negative),7
+"Pepper,_bell___healthy","Pepper,_bell___Bacterial_spot",Healthy vs Diseased (False Positive),7
+Tomato___Tomato_Yellow_Leaf_Curl_Virus,Grape___Black_rot,Cross-Crop Visual Confusion,7
+Squash___Powdery_mildew,Tomato___healthy,Healthy vs Diseased (False Negative),7
+"Pepper,_bell___Bacterial_spot",Tomato___Bacterial_spot,Cross-Crop Visual Confusion,7
+Tomato___Tomato_Yellow_Leaf_Curl_Virus,Soybean___healthy,Healthy vs Diseased (False Negative),6
+Tomato___Bacterial_spot,Tomato___Target_Spot,Same-Crop Disease Confusion,6
+Strawberry___Leaf_scorch,Corn_(maize)___Common_rust_,Cross-Crop Visual Confusion,6
+"Pepper,_bell___Bacterial_spot",Raspberry___healthy,Healthy vs Diseased (False Negative),6
+Soybean___healthy,Tomato___Tomato_Yellow_Leaf_Curl_Virus,Healthy vs Diseased (False Positive),6
+Tomato___Late_blight,Tomato___Spider_mites Two-spotted_spider_mite,Same-Crop Disease Confusion,6
+Strawberry___Leaf_scorch,Peach___Bacterial_spot,Cross-Crop Visual Confusion,6
+Corn_(maize)___healthy,Squash___Powdery_mildew,Healthy vs Diseased (False Positive),6
+Tomato___healthy,Tomato___Bacterial_spot,Healthy vs Diseased (False Positive),6
+Tomato___Late_blight,Tomato___Tomato_Yellow_Leaf_Curl_Virus,Same-Crop Disease Confusion,6
+Corn_(maize)___Cercospora_leaf_spot Gray_leaf_spot,Tomato___Late_blight,Cross-Crop Visual Confusion,6
+Apple___healthy,Tomato___Target_Spot,Healthy vs Diseased (False Positive),6
+Apple___healthy,Cherry_(including_sour)___Powdery_mildew,Healthy vs Diseased (False Positive),6
+Tomato___Early_blight,Peach___Bacterial_spot,Cross-Crop Visual Confusion,6
+Tomato___Late_blight,Cherry_(including_sour)___Powdery_mildew,Cross-Crop Visual Confusion,6
+Apple___healthy,Peach___Bacterial_spot,Healthy vs Diseased (False Positive),6
+Apple___healthy,"Pepper,_bell___Bacterial_spot",Healthy vs Diseased (False Positive),6
+Peach___healthy,Tomato___Late_blight,Healthy vs Diseased (False Positive),6
+Peach___Bacterial_spot,"Pepper,_bell___healthy",Healthy vs Diseased (False Negative),6
+Apple___healthy,Tomato___Spider_mites Two-spotted_spider_mite,Healthy vs Diseased (False Positive),6
+Grape___healthy,Tomato___Tomato_Yellow_Leaf_Curl_Virus,Healthy vs Diseased (False Positive),5
+Orange___Haunglongbing_(Citrus_greening),Tomato___Target_Spot,Cross-Crop Visual Confusion,5
+Tomato___Leaf_Mold,Tomato___Tomato_Yellow_Leaf_Curl_Virus,Same-Crop Disease Confusion,5
+Tomato___Leaf_Mold,Tomato___Late_blight,Same-Crop Disease Confusion,5
+Strawberry___Leaf_scorch,Corn_(maize)___Cercospora_leaf_spot Gray_leaf_spot,Cross-Crop Visual Confusion,5
+Potato___Late_blight,Tomato___Septoria_leaf_spot,Cross-Crop Visual Confusion,5
+Peach___Bacterial_spot,Tomato___Target_Spot,Cross-Crop Visual Confusion,5
+Peach___Bacterial_spot,Tomato___Tomato_Yellow_Leaf_Curl_Virus,Cross-Crop Visual Confusion,5
+Squash___Powdery_mildew,Tomato___Bacterial_spot,Cross-Crop Visual Confusion,5
+Tomato___Late_blight,Tomato___Leaf_Mold,Same-Crop Disease Confusion,5
+"Pepper,_bell___Bacterial_spot",Grape___Black_rot,Cross-Crop Visual Confusion,5
+Orange___Haunglongbing_(Citrus_greening),Squash___Powdery_mildew,Cross-Crop Visual Confusion,5
+Strawberry___Leaf_scorch,Corn_(maize)___Northern_Leaf_Blight,Cross-Crop Visual Confusion,5
+Tomato___Tomato_Yellow_Leaf_Curl_Virus,Tomato___Late_blight,Same-Crop Disease Confusion,5
+Tomato___Septoria_leaf_spot,"Pepper,_bell___healthy",Healthy vs Diseased (False Negative),5
+Tomato___Tomato_Yellow_Leaf_Curl_Virus,Potato___Late_blight,Cross-Crop Visual Confusion,5
+Corn_(maize)___Cercospora_leaf_spot Gray_leaf_spot,Corn_(maize)___Common_rust_,Same-Crop Disease Confusion,5
+Apple___Cedar_apple_rust,Strawberry___Leaf_scorch,Cross-Crop Visual Confusion,5
+Tomato___Septoria_leaf_spot,Tomato___Target_Spot,Same-Crop Disease Confusion,5
+Tomato___Tomato_Yellow_Leaf_Curl_Virus,Peach___Bacterial_spot,Cross-Crop Visual Confusion,5
+Cherry_(including_sour)___Powdery_mildew,Peach___Bacterial_spot,Cross-Crop Visual Confusion,5
+Soybean___healthy,Cherry_(including_sour)___healthy,Cross-Crop Visual Confusion,5
+Apple___Black_rot,Cherry_(including_sour)___Powdery_mildew,Cross-Crop Visual Confusion,5
+Tomato___Septoria_leaf_spot,Tomato___Bacterial_spot,Same-Crop Disease Confusion,5
+Tomato___Tomato_mosaic_virus,Tomato___Target_Spot,Same-Crop Disease Confusion,5
+Apple___healthy,Tomato___Early_blight,Healthy vs Diseased (False Positive),5
+Apple___Cedar_apple_rust,Tomato___Late_blight,Cross-Crop Visual Confusion,5
+Corn_(maize)___Northern_Leaf_Blight,Corn_(maize)___healthy,Healthy vs Diseased (False Negative),5
+Tomato___Target_Spot,Tomato___Septoria_leaf_spot,Same-Crop Disease Confusion,5
+Potato___healthy,Soybean___healthy,Cross-Crop Visual Confusion,5
+Tomato___Spider_mites Two-spotted_spider_mite,Tomato___Late_blight,Same-Crop Disease Confusion,5
+Tomato___Target_Spot,Blueberry___healthy,Healthy vs Diseased (False Negative),5
+Soybean___healthy,Blueberry___healthy,Cross-Crop Visual Confusion,5
+Peach___healthy,Tomato___Spider_mites Two-spotted_spider_mite,Healthy vs Diseased (False Positive),4
+Apple___healthy,Tomato___Septoria_leaf_spot,Healthy vs Diseased (False Positive),4
+Apple___healthy,"Pepper,_bell___healthy",Cross-Crop Visual Confusion,4
+Tomato___Early_blight,Tomato___Tomato_Yellow_Leaf_Curl_Virus,Same-Crop Disease Confusion,4
+Tomato___Early_blight,"Pepper,_bell___healthy",Healthy vs Diseased (False Negative),4
+Squash___Powdery_mildew,Corn_(maize)___healthy,Healthy vs Diseased (False Negative),4
+Squash___Powdery_mildew,Corn_(maize)___Cercospora_leaf_spot Gray_leaf_spot,Cross-Crop Visual Confusion,4
+Peach___Bacterial_spot,Apple___Apple_scab,Cross-Crop Visual Confusion,4
+Tomato___Early_blight,Tomato___Spider_mites Two-spotted_spider_mite,Same-Crop Disease Confusion,4
+Apple___healthy,Tomato___Leaf_Mold,Healthy vs Diseased (False Positive),4
+Tomato___Tomato_Yellow_Leaf_Curl_Virus,Strawberry___Leaf_scorch,Cross-Crop Visual Confusion,4
+"Pepper,_bell___Bacterial_spot",Potato___Late_blight,Cross-Crop Visual Confusion,4
+Tomato___Tomato_mosaic_virus,Tomato___Spider_mites Two-spotted_spider_mite,Same-Crop Disease Confusion,4
+Tomato___Bacterial_spot,Apple___healthy,Healthy vs Diseased (False Negative),4
+Potato___Late_blight,Cherry_(including_sour)___Powdery_mildew,Cross-Crop Visual Confusion,4
+Apple___Apple_scab,Tomato___Leaf_Mold,Cross-Crop Visual Confusion,4
+Potato___Late_blight,Blueberry___healthy,Healthy vs Diseased (False Negative),4
+Tomato___healthy,Cherry_(including_sour)___Powdery_mildew,Healthy vs Diseased (False Positive),4
+"Pepper,_bell___healthy",Tomato___Bacterial_spot,Healthy vs Diseased (False Positive),4
+Strawberry___Leaf_scorch,Potato___Early_blight,Cross-Crop Visual Confusion,4
+Strawberry___Leaf_scorch,"Pepper,_bell___Bacterial_spot",Cross-Crop Visual Confusion,4
+Apple___Apple_scab,Squash___Powdery_mildew,Cross-Crop Visual Confusion,4
+Potato___Early_blight,Peach___Bacterial_spot,Cross-Crop Visual Confusion,4
+Apple___Apple_scab,"Pepper,_bell___Bacterial_spot",Cross-Crop Visual Confusion,4
+Tomato___Spider_mites Two-spotted_spider_mite,Tomato___Tomato_mosaic_virus,Same-Crop Disease Confusion,4
+Grape___Black_rot,Raspberry___healthy,Healthy vs Diseased (False Negative),4
+Cherry_(including_sour)___Powdery_mildew,"Pepper,_bell___healthy",Healthy vs Diseased (False Negative),4
+Tomato___Late_blight,Orange___Haunglongbing_(Citrus_greening),Cross-Crop Visual Confusion,4
+Tomato___Septoria_leaf_spot,Cherry_(including_sour)___Powdery_mildew,Cross-Crop Visual Confusion,4
+Grape___Esca_(Black_Measles),Soybean___healthy,Healthy vs Diseased (False Negative),4
+Tomato___Septoria_leaf_spot,Soybean___healthy,Healthy vs Diseased (False Negative),4
+Grape___Esca_(Black_Measles),Tomato___Early_blight,Cross-Crop Visual Confusion,4
+Tomato___Septoria_leaf_spot,Tomato___Early_blight,Same-Crop Disease Confusion,4
+Tomato___Septoria_leaf_spot,Tomato___Spider_mites Two-spotted_spider_mite,Same-Crop Disease Confusion,4
+Corn_(maize)___Cercospora_leaf_spot Gray_leaf_spot,Peach___Bacterial_spot,Cross-Crop Visual Confusion,4
+Tomato___Late_blight,Squash___Powdery_mildew,Cross-Crop Visual Confusion,4
+Grape___healthy,Grape___Black_rot,Healthy vs Diseased (False Positive),4
+Tomato___Septoria_leaf_spot,Tomato___Tomato_Yellow_Leaf_Curl_Virus,Same-Crop Disease Confusion,4
+Tomato___Septoria_leaf_spot,Tomato___healthy,Healthy vs Diseased (False Negative),4
+Cherry_(including_sour)___Powdery_mildew,Tomato___Late_blight,Cross-Crop Visual Confusion,4
+Cherry_(including_sour)___Powdery_mildew,Tomato___Bacterial_spot,Cross-Crop Visual Confusion,4
+Grape___Leaf_blight_(Isariopsis_Leaf_Spot),Strawberry___Leaf_scorch,Cross-Crop Visual Confusion,4
+Tomato___Late_blight,Grape___Black_rot,Cross-Crop Visual Confusion,4
+Potato___Late_blight,Tomato___Bacterial_spot,Cross-Crop Visual Confusion,4
+Orange___Haunglongbing_(Citrus_greening),Tomato___Bacterial_spot,Cross-Crop Visual Confusion,4
+"Pepper,_bell___healthy",Apple___healthy,Cross-Crop Visual Confusion,3
+Strawberry___healthy,Blueberry___healthy,Cross-Crop Visual Confusion,3
+Tomato___Target_Spot,Apple___healthy,Healthy vs Diseased (False Negative),3
+Tomato___Bacterial_spot,Apple___Black_rot,Cross-Crop Visual Confusion,3
+"Pepper,_bell___healthy",Cherry_(including_sour)___Powdery_mildew,Healthy vs Diseased (False Positive),3
+Tomato___Leaf_Mold,Apple___Apple_scab,Cross-Crop Visual Confusion,3
+Peach___Bacterial_spot,Potato___Early_blight,Cross-Crop Visual Confusion,3
+Tomato___Target_Spot,Tomato___Early_blight,Same-Crop Disease Confusion,3
+Tomato___Bacterial_spot,Peach___Bacterial_spot,Cross-Crop Visual Confusion,3
+Apple___Black_rot,Blueberry___healthy,Healthy vs Diseased (False Negative),3
+"Pepper,_bell___Bacterial_spot",Tomato___Early_blight,Cross-Crop Visual Confusion,3
+Blueberry___healthy,Tomato___Late_blight,Healthy vs Diseased (False Positive),3
+Tomato___Bacterial_spot,"Pepper,_bell___healthy",Healthy vs Diseased (False Negative),3
+Tomato___Tomato_mosaic_virus,Tomato___Leaf_Mold,Same-Crop Disease Confusion,3
+Tomato___Bacterial_spot,Squash___Powdery_mildew,Cross-Crop Visual Confusion,3
+"Pepper,_bell___Bacterial_spot",Tomato___Tomato_Yellow_Leaf_Curl_Virus,Cross-Crop Visual Confusion,3
+Grape___Esca_(Black_Measles),Grape___healthy,Healthy vs Diseased (False Negative),3
+Corn_(maize)___Northern_Leaf_Blight,Tomato___Bacterial_spot,Cross-Crop Visual Confusion,3
+Strawberry___Leaf_scorch,Tomato___Septoria_leaf_spot,Cross-Crop Visual Confusion,3
+Grape___Black_rot,Soybean___healthy,Healthy vs Diseased (False Negative),3
+Strawberry___Leaf_scorch,Grape___Leaf_blight_(Isariopsis_Leaf_Spot),Cross-Crop Visual Confusion,3
+Tomato___Septoria_leaf_spot,Apple___Apple_scab,Cross-Crop Visual Confusion,3
+Tomato___healthy,Squash___Powdery_mildew,Healthy vs Diseased (False Positive),3
+Potato___Early_blight,Potato___Late_blight,Same-Crop Disease Confusion,3
+Potato___Early_blight,"Pepper,_bell___Bacterial_spot",Cross-Crop Visual Confusion,3
+Blueberry___healthy,Tomato___healthy,Cross-Crop Visual Confusion,3
+Tomato___Septoria_leaf_spot,Cherry_(including_sour)___healthy,Healthy vs Diseased (False Negative),3
+Potato___Late_blight,Tomato___Target_Spot,Cross-Crop Visual Confusion,3
+"Pepper,_bell___healthy",Tomato___Target_Spot,Healthy vs Diseased (False Positive),3
+Tomato___Septoria_leaf_spot,Orange___Haunglongbing_(Citrus_greening),Cross-Crop Visual Confusion,3
+"Pepper,_bell___healthy",Tomato___Septoria_leaf_spot,Healthy vs Diseased (False Positive),3
+Apple___Apple_scab,Tomato___Bacterial_spot,Cross-Crop Visual Confusion,3
+Strawberry___Leaf_scorch,Squash___Powdery_mildew,Cross-Crop Visual Confusion,3
+Potato___Late_blight,Tomato___Tomato_Yellow_Leaf_Curl_Virus,Cross-Crop Visual Confusion,3
+Tomato___Tomato_mosaic_virus,Blueberry___healthy,Healthy vs Diseased (False Negative),3
+Tomato___Bacterial_spot,Strawberry___Leaf_scorch,Cross-Crop Visual Confusion,3
+Corn_(maize)___Cercospora_leaf_spot Gray_leaf_spot,Squash___Powdery_mildew,Cross-Crop Visual Confusion,3
+Tomato___Early_blight,"Pepper,_bell___Bacterial_spot",Cross-Crop Visual Confusion,3
+Soybean___healthy,Raspberry___healthy,Cross-Crop Visual Confusion,3
+Potato___healthy,Cherry_(including_sour)___healthy,Cross-Crop Visual Confusion,3
+Peach___healthy,Blueberry___healthy,Cross-Crop Visual Confusion,3
+Apple___healthy,Potato___Late_blight,Healthy vs Diseased (False Positive),3
+Tomato___Tomato_Yellow_Leaf_Curl_Virus,Apple___healthy,Healthy vs Diseased (False Negative),3
+Tomato___Tomato_Yellow_Leaf_Curl_Virus,Apple___Black_rot,Cross-Crop Visual Confusion,3
+Apple___healthy,Tomato___Bacterial_spot,Healthy vs Diseased (False Positive),3
+Potato___healthy,"Pepper,_bell___Bacterial_spot",Healthy vs Diseased (False Positive),3
+Tomato___Early_blight,Tomato___Leaf_Mold,Same-Crop Disease Confusion,3
+Potato___Late_blight,Apple___Black_rot,Cross-Crop Visual Confusion,3
+Tomato___Spider_mites Two-spotted_spider_mite,Tomato___Early_blight,Same-Crop Disease Confusion,3
+Peach___Bacterial_spot,Tomato___Early_blight,Cross-Crop Visual Confusion,3
+Tomato___Target_Spot,Tomato___Tomato_Yellow_Leaf_Curl_Virus,Same-Crop Disease Confusion,3
+Peach___Bacterial_spot,Strawberry___Leaf_scorch,Cross-Crop Visual Confusion,3
+Peach___Bacterial_spot,"Pepper,_bell___Bacterial_spot",Cross-Crop Visual Confusion,3
+Tomato___Late_blight,Tomato___Septoria_leaf_spot,Same-Crop Disease Confusion,3
+Cherry_(including_sour)___Powdery_mildew,Squash___Powdery_mildew,Cross-Crop Visual Confusion,3
+Tomato___Tomato_Yellow_Leaf_Curl_Virus,Grape___Esca_(Black_Measles),Cross-Crop Visual Confusion,3
+Tomato___Target_Spot,Potato___Late_blight,Cross-Crop Visual Confusion,3
+Tomato___Tomato_Yellow_Leaf_Curl_Virus,Tomato___Leaf_Mold,Same-Crop Disease Confusion,3
+Peach___Bacterial_spot,Cherry_(including_sour)___healthy,Healthy vs Diseased (False Negative),3
+Cherry_(including_sour)___Powdery_mildew,Potato___healthy,Healthy vs Diseased (False Negative),3
+Tomato___Tomato_Yellow_Leaf_Curl_Virus,Squash___Powdery_mildew,Cross-Crop Visual Confusion,3
+Soybean___healthy,Grape___healthy,Cross-Crop Visual Confusion,3
+Tomato___Late_blight,Corn_(maize)___Northern_Leaf_Blight,Cross-Crop Visual Confusion,3
+Tomato___Target_Spot,Cherry_(including_sour)___Powdery_mildew,Cross-Crop Visual Confusion,3
+Tomato___Late_blight,Soybean___healthy,Healthy vs Diseased (False Negative),3
+Soybean___healthy,"Pepper,_bell___healthy",Cross-Crop Visual Confusion,3
+Tomato___Early_blight,Grape___Esca_(Black_Measles),Cross-Crop Visual Confusion,3
+Peach___healthy,Tomato___Target_Spot,Healthy vs Diseased (False Positive),3
+Soybean___healthy,Tomato___Septoria_leaf_spot,Healthy vs Diseased (False Positive),2
+Squash___Powdery_mildew,Potato___Early_blight,Cross-Crop Visual Confusion,2
+Squash___Powdery_mildew,Tomato___Tomato_Yellow_Leaf_Curl_Virus,Cross-Crop Visual Confusion,2
+Soybean___healthy,Cherry_(including_sour)___Powdery_mildew,Healthy vs Diseased (False Positive),2
+Soybean___healthy,Tomato___Bacterial_spot,Healthy vs Diseased (False Positive),2
+Soybean___healthy,Tomato___Target_Spot,Healthy vs Diseased (False Positive),2
+Apple___Apple_scab,Blueberry___healthy,Healthy vs Diseased (False Negative),2
+Strawberry___Leaf_scorch,Potato___Late_blight,Cross-Crop Visual Confusion,2
+Tomato___Tomato_Yellow_Leaf_Curl_Virus,Cherry_(including_sour)___Powdery_mildew,Cross-Crop Visual Confusion,2
+Tomato___Septoria_leaf_spot,Grape___healthy,Healthy vs Diseased (False Negative),2
+Tomato___Septoria_leaf_spot,"Pepper,_bell___Bacterial_spot",Cross-Crop Visual Confusion,2
+Tomato___Septoria_leaf_spot,Strawberry___Leaf_scorch,Cross-Crop Visual Confusion,2
+Tomato___Spider_mites Two-spotted_spider_mite,Blueberry___healthy,Healthy vs Diseased (False Negative),2
+Tomato___Spider_mites Two-spotted_spider_mite,Soybean___healthy,Healthy vs Diseased (False Negative),2
+Tomato___Spider_mites Two-spotted_spider_mite,Tomato___Tomato_Yellow_Leaf_Curl_Virus,Same-Crop Disease Confusion,2
+Tomato___Target_Spot,Tomato___Bacterial_spot,Same-Crop Disease Confusion,2
+Tomato___Tomato_Yellow_Leaf_Curl_Virus,Cherry_(including_sour)___healthy,Healthy vs Diseased (False Negative),2
+Strawberry___Leaf_scorch,Tomato___Spider_mites Two-spotted_spider_mite,Cross-Crop Visual Confusion,2
+Tomato___Tomato_Yellow_Leaf_Curl_Virus,"Pepper,_bell___Bacterial_spot",Cross-Crop Visual Confusion,2
+Tomato___Tomato_Yellow_Leaf_Curl_Virus,Raspberry___healthy,Healthy vs Diseased (False Negative),2
+Tomato___Tomato_Yellow_Leaf_Curl_Virus,Tomato___Target_Spot,Same-Crop Disease Confusion,2
+Tomato___healthy,Blueberry___healthy,Cross-Crop Visual Confusion,2
+Tomato___healthy,Peach___Bacterial_spot,Healthy vs Diseased (False Positive),2
+Tomato___healthy,Tomato___Early_blight,Healthy vs Diseased (False Positive),2
+Tomato___healthy,Tomato___Spider_mites Two-spotted_spider_mite,Healthy vs Diseased (False Positive),2
+Tomato___Leaf_Mold,Tomato___healthy,Healthy vs Diseased (False Negative),2
+Tomato___Leaf_Mold,Tomato___Bacterial_spot,Same-Crop Disease Confusion,2
+Tomato___Leaf_Mold,Strawberry___healthy,Healthy vs Diseased (False Negative),2
+Tomato___Leaf_Mold,Strawberry___Leaf_scorch,Cross-Crop Visual Confusion,2
+Strawberry___healthy,Potato___Late_blight,Healthy vs Diseased (False Positive),2
+Strawberry___healthy,Tomato___Septoria_leaf_spot,Healthy vs Diseased (False Positive),2
+Tomato___Bacterial_spot,Grape___healthy,Healthy vs Diseased (False Negative),2
+Tomato___Bacterial_spot,Orange___Haunglongbing_(Citrus_greening),Cross-Crop Visual Confusion,2
+Tomato___Bacterial_spot,Tomato___Early_blight,Same-Crop Disease Confusion,2
+Tomato___Early_blight,Corn_(maize)___Cercospora_leaf_spot Gray_leaf_spot,Cross-Crop Visual Confusion,2
+Tomato___Early_blight,Grape___healthy,Healthy vs Diseased (False Negative),2
+Tomato___Early_blight,Potato___Early_blight,Cross-Crop Visual Confusion,2
+Tomato___Early_blight,Strawberry___Leaf_scorch,Cross-Crop Visual Confusion,2
+Tomato___Early_blight,Tomato___healthy,Healthy vs Diseased (False Negative),2
+Tomato___Late_blight,Apple___Black_rot,Cross-Crop Visual Confusion,2
+Tomato___Late_blight,Apple___Cedar_apple_rust,Cross-Crop Visual Confusion,2
+Tomato___Late_blight,Corn_(maize)___Cercospora_leaf_spot Gray_leaf_spot,Cross-Crop Visual Confusion,2
+Tomato___Late_blight,Grape___healthy,Healthy vs Diseased (False Negative),2
+Tomato___Late_blight,Peach___healthy,Healthy vs Diseased (False Negative),2
+Soybean___healthy,Apple___Black_rot,Healthy vs Diseased (False Positive),2
+Potato___Late_blight,Peach___Bacterial_spot,Cross-Crop Visual Confusion,2
+Grape___Esca_(Black_Measles),Tomato___Tomato_Yellow_Leaf_Curl_Virus,Cross-Crop Visual Confusion,2
+Peach___Bacterial_spot,Tomato___Tomato_mosaic_virus,Cross-Crop Visual Confusion,2
+Grape___Leaf_blight_(Isariopsis_Leaf_Spot),Orange___Haunglongbing_(Citrus_greening),Cross-Crop Visual Confusion,2
+Grape___healthy,"Pepper,_bell___healthy",Cross-Crop Visual Confusion,2
+Orange___Haunglongbing_(Citrus_greening),Grape___Leaf_blight_(Isariopsis_Leaf_Spot),Cross-Crop Visual Confusion,2
+Orange___Haunglongbing_(Citrus_greening),Tomato___Septoria_leaf_spot,Cross-Crop Visual Confusion,2
+Orange___Haunglongbing_(Citrus_greening),Tomato___healthy,Healthy vs Diseased (False Negative),2
+Peach___Bacterial_spot,Corn_(maize)___Cercospora_leaf_spot Gray_leaf_spot,Cross-Crop Visual Confusion,2
+Peach___Bacterial_spot,Corn_(maize)___Northern_Leaf_Blight,Cross-Crop Visual Confusion,2
+Peach___Bacterial_spot,Peach___healthy,Healthy vs Diseased (False Negative),2
+Peach___Bacterial_spot,Squash___Powdery_mildew,Cross-Crop Visual Confusion,2
+Peach___Bacterial_spot,Tomato___Septoria_leaf_spot,Cross-Crop Visual Confusion,2
+Peach___Bacterial_spot,Tomato___healthy,Healthy vs Diseased (False Negative),2
+Grape___Esca_(Black_Measles),Tomato___Target_Spot,Cross-Crop Visual Confusion,2
+Peach___healthy,Cherry_(including_sour)___Powdery_mildew,Healthy vs Diseased (False Positive),2
+Peach___healthy,Potato___Late_blight,Healthy vs Diseased (False Positive),2
+Peach___healthy,Tomato___Tomato_Yellow_Leaf_Curl_Virus,Healthy vs Diseased (False Positive),2
+"Pepper,_bell___Bacterial_spot",Cherry_(including_sour)___Powdery_mildew,Cross-Crop Visual Confusion,2
+"Pepper,_bell___Bacterial_spot",Cherry_(including_sour)___healthy,Healthy vs Diseased (False Negative),2
+"Pepper,_bell___Bacterial_spot",Peach___Bacterial_spot,Cross-Crop Visual Confusion,2
+"Pepper,_bell___Bacterial_spot",Potato___Early_blight,Cross-Crop Visual Confusion,2
+"Pepper,_bell___Bacterial_spot",Soybean___healthy,Healthy vs Diseased (False Negative),2
+"Pepper,_bell___Bacterial_spot",Strawberry___Leaf_scorch,Cross-Crop Visual Confusion,2
+"Pepper,_bell___Bacterial_spot",Tomato___Spider_mites Two-spotted_spider_mite,Cross-Crop Visual Confusion,2
+Grape___Leaf_blight_(Isariopsis_Leaf_Spot),Grape___Esca_(Black_Measles),Same-Crop Disease Confusion,2
+Grape___Esca_(Black_Measles),Apple___healthy,Healthy vs Diseased (False Negative),2
+"Pepper,_bell___healthy",Orange___Haunglongbing_(Citrus_greening),Healthy vs Diseased (False Positive),2
+Blueberry___healthy,Apple___Apple_scab,Healthy vs Diseased (False Positive),2
+Apple___Apple_scab,Tomato___Septoria_leaf_spot,Cross-Crop Visual Confusion,2
+Apple___Black_rot,Apple___healthy,Healthy vs Diseased (False Negative),2
+Apple___Black_rot,Cherry_(including_sour)___healthy,Healthy vs Diseased (False Negative),2
+Apple___Black_rot,Potato___Late_blight,Cross-Crop Visual Confusion,2
+Apple___Black_rot,Soybean___healthy,Healthy vs Diseased (False Negative),2
+Apple___Black_rot,Tomato___Septoria_leaf_spot,Cross-Crop Visual Confusion,2
+Apple___healthy,Apple___Apple_scab,Healthy vs Diseased (False Positive),2
+Apple___healthy,Apple___Black_rot,Healthy vs Diseased (False Positive),2
+Apple___healthy,Raspberry___healthy,Cross-Crop Visual Confusion,2
+Apple___healthy,Tomato___Tomato_Yellow_Leaf_Curl_Virus,Healthy vs Diseased (False Positive),2
+Blueberry___healthy,Apple___Black_rot,Healthy vs Diseased (False Positive),2
+Grape___Black_rot,Tomato___Early_blight,Cross-Crop Visual Confusion,2
+Blueberry___healthy,"Pepper,_bell___Bacterial_spot",Healthy vs Diseased (False Positive),2
+Cherry_(including_sour)___Powdery_mildew,Apple___Cedar_apple_rust,Cross-Crop Visual Confusion,2
+Cherry_(including_sour)___Powdery_mildew,Grape___Black_rot,Cross-Crop Visual Confusion,2
+Cherry_(including_sour)___Powdery_mildew,Soybean___healthy,Healthy vs Diseased (False Negative),2
+Cherry_(including_sour)___Powdery_mildew,Tomato___Early_blight,Cross-Crop Visual Confusion,2
+Cherry_(including_sour)___healthy,"Pepper,_bell___healthy",Cross-Crop Visual Confusion,2
+Corn_(maize)___Northern_Leaf_Blight,Tomato___Tomato_Yellow_Leaf_Curl_Virus,Cross-Crop Visual Confusion,2
+Corn_(maize)___healthy,Corn_(maize)___Northern_Leaf_Blight,Healthy vs Diseased (False Positive),2
+Grape___Black_rot,Grape___healthy,Healthy vs Diseased (False Negative),2
+Grape___Black_rot,Tomato___Bacterial_spot,Cross-Crop Visual Confusion,2
+"Pepper,_bell___Bacterial_spot",Tomato___Target_Spot,Cross-Crop Visual Confusion,2
+Tomato___healthy,Tomato___Tomato_Yellow_Leaf_Curl_Virus,Healthy vs Diseased (False Positive),2
+Potato___Late_blight,Apple___Apple_scab,Cross-Crop Visual Confusion,2
+Potato___Late_blight,Squash___Powdery_mildew,Cross-Crop Visual Confusion,2
+Potato___Late_blight,Tomato___Spider_mites Two-spotted_spider_mite,Cross-Crop Visual Confusion,2
+"Pepper,_bell___healthy",Tomato___Early_blight,Healthy vs Diseased (False Positive),2
+Potato___Late_blight,"Pepper,_bell___healthy",Healthy vs Diseased (False Negative),2
+Raspberry___healthy,Cherry_(including_sour)___healthy,Cross-Crop Visual Confusion,2
+"Pepper,_bell___healthy",Tomato___Leaf_Mold,Healthy vs Diseased (False Positive),2
+"Pepper,_bell___healthy",Tomato___Spider_mites Two-spotted_spider_mite,Healthy vs Diseased (False Positive),2
+"Pepper,_bell___healthy",Tomato___Tomato_Yellow_Leaf_Curl_Virus,Healthy vs Diseased (False Positive),2
+"Pepper,_bell___healthy",Peach___Bacterial_spot,Healthy vs Diseased (False Positive),2
+Potato___Late_blight,Strawberry___healthy,Healthy vs Diseased (False Negative),2
+Tomato___Target_Spot,Peach___Bacterial_spot,Cross-Crop Visual Confusion,1
+Tomato___Target_Spot,Grape___Black_rot,Cross-Crop Visual Confusion,1
+Cherry_(including_sour)___Powdery_mildew,"Pepper,_bell___Bacterial_spot",Cross-Crop Visual Confusion,1
+Tomato___Target_Spot,Tomato___Leaf_Mold,Same-Crop Disease Confusion,1
+Soybean___healthy,Tomato___Spider_mites Two-spotted_spider_mite,Healthy vs Diseased (False Positive),1
+Blueberry___healthy,Peach___healthy,Cross-Crop Visual Confusion,1
+Potato___Late_blight,Tomato___healthy,Healthy vs Diseased (False Negative),1
+Blueberry___healthy,"Pepper,_bell___healthy",Cross-Crop Visual Confusion,1
+Cherry_(including_sour)___Powdery_mildew,Apple___Black_rot,Cross-Crop Visual Confusion,1
+Tomato___Target_Spot,Strawberry___Leaf_scorch,Cross-Crop Visual Confusion,1
+Blueberry___healthy,Potato___Late_blight,Healthy vs Diseased (False Positive),1
+Blueberry___healthy,Tomato___Tomato_mosaic_virus,Healthy vs Diseased (False Positive),1
+Blueberry___healthy,Strawberry___Leaf_scorch,Healthy vs Diseased (False Positive),1
+Tomato___Spider_mites Two-spotted_spider_mite,Tomato___Leaf_Mold,Same-Crop Disease Confusion,1
+Tomato___Target_Spot,"Pepper,_bell___healthy",Healthy vs Diseased (False Negative),1
+Blueberry___healthy,Squash___Powdery_mildew,Healthy vs Diseased (False Positive),1
+Cherry_(including_sour)___Powdery_mildew,Raspberry___healthy,Healthy vs Diseased (False Negative),1
+Squash___Powdery_mildew,Apple___Apple_scab,Cross-Crop Visual Confusion,1
+Potato___Late_blight,Tomato___Leaf_Mold,Cross-Crop Visual Confusion,1
+Tomato___Spider_mites Two-spotted_spider_mite,Apple___healthy,Healthy vs Diseased (False Negative),1
+Tomato___Septoria_leaf_spot,Strawberry___healthy,Healthy vs Diseased (False Negative),1
+Corn_(maize)___Common_rust_,Corn_(maize)___healthy,Healthy vs Diseased (False Negative),1
+Corn_(maize)___Cercospora_leaf_spot Gray_leaf_spot,Tomato___Tomato_Yellow_Leaf_Curl_Virus,Cross-Crop Visual Confusion,1
+Corn_(maize)___Cercospora_leaf_spot Gray_leaf_spot,Tomato___Bacterial_spot,Cross-Crop Visual Confusion,1
+Corn_(maize)___Cercospora_leaf_spot Gray_leaf_spot,Strawberry___Leaf_scorch,Cross-Crop Visual Confusion,1
+Corn_(maize)___Cercospora_leaf_spot Gray_leaf_spot,Peach___healthy,Healthy vs Diseased (False Negative),1
+Corn_(maize)___Cercospora_leaf_spot Gray_leaf_spot,Corn_(maize)___healthy,Healthy vs Diseased (False Negative),1
+Corn_(maize)___Cercospora_leaf_spot Gray_leaf_spot,Apple___healthy,Healthy vs Diseased (False Negative),1
+Potato___Late_blight,Tomato___Early_blight,Cross-Crop Visual Confusion,1
+Cherry_(including_sour)___healthy,"Pepper,_bell___Bacterial_spot",Healthy vs Diseased (False Positive),1
+Cherry_(including_sour)___healthy,Cherry_(including_sour)___Powdery_mildew,Healthy vs Diseased (False Positive),1
+Soybean___healthy,Tomato___Late_blight,Healthy vs Diseased (False Positive),1
+Tomato___Spider_mites Two-spotted_spider_mite,Cherry_(including_sour)___Powdery_mildew,Cross-Crop Visual Confusion,1
+Tomato___Spider_mites Two-spotted_spider_mite,Cherry_(including_sour)___healthy,Healthy vs Diseased (False Negative),1
+Cherry_(including_sour)___healthy,Blueberry___healthy,Cross-Crop Visual Confusion,1
+Tomato___Spider_mites Two-spotted_spider_mite,Peach___Bacterial_spot,Cross-Crop Visual Confusion,1
+Tomato___Spider_mites Two-spotted_spider_mite,Peach___healthy,Healthy vs Diseased (False Negative),1
+Tomato___Spider_mites Two-spotted_spider_mite,"Pepper,_bell___Bacterial_spot",Cross-Crop Visual Confusion,1
+Tomato___Spider_mites Two-spotted_spider_mite,"Pepper,_bell___healthy",Healthy vs Diseased (False Negative),1
+Cherry_(including_sour)___healthy,Apple___Black_rot,Healthy vs Diseased (False Positive),1
+Tomato___Spider_mites Two-spotted_spider_mite,Strawberry___Leaf_scorch,Cross-Crop Visual Confusion,1
+Cherry_(including_sour)___Powdery_mildew,Tomato___Septoria_leaf_spot,Cross-Crop Visual Confusion,1
+Blueberry___healthy,Peach___Bacterial_spot,Healthy vs Diseased (False Positive),1
+Strawberry___healthy,Potato___Early_blight,Healthy vs Diseased (False Positive),1
+Soybean___healthy,Tomato___Early_blight,Healthy vs Diseased (False Positive),1
+Tomato___Target_Spot,Tomato___Tomato_mosaic_virus,Same-Crop Disease Confusion,1
+Soybean___healthy,Peach___healthy,Cross-Crop Visual Confusion,1
+Raspberry___healthy,Grape___Black_rot,Healthy vs Diseased (False Positive),1
+Apple___Black_rot,Peach___healthy,Healthy vs Diseased (False Negative),1
+Tomato___Tomato_mosaic_virus,Tomato___Late_blight,Same-Crop Disease Confusion,1
+Raspberry___healthy,Grape___Esca_(Black_Measles),Healthy vs Diseased (False Positive),1
+Raspberry___healthy,"Pepper,_bell___Bacterial_spot",Healthy vs Diseased (False Positive),1
+Apple___Apple_scab,Tomato___healthy,Healthy vs Diseased (False Negative),1
+Apple___Apple_scab,Tomato___Tomato_Yellow_Leaf_Curl_Virus,Cross-Crop Visual Confusion,1
+Tomato___healthy,Apple___healthy,Cross-Crop Visual Confusion,1
+Raspberry___healthy,Soybean___healthy,Cross-Crop Visual Confusion,1
+Apple___Apple_scab,Tomato___Early_blight,Cross-Crop Visual Confusion,1
+Tomato___healthy,Corn_(maize)___Northern_Leaf_Blight,Healthy vs Diseased (False Positive),1
+Apple___Apple_scab,Strawberry___healthy,Healthy vs Diseased (False Negative),1
+Tomato___healthy,Peach___healthy,Cross-Crop Visual Confusion,1
+Apple___Apple_scab,Soybean___healthy,Healthy vs Diseased (False Negative),1
+Apple___Apple_scab,Potato___healthy,Healthy vs Diseased (False Negative),1
+Apple___Apple_scab,Potato___Late_blight,Cross-Crop Visual Confusion,1
+Apple___Apple_scab,Potato___Early_blight,Cross-Crop Visual Confusion,1
+Tomato___healthy,Tomato___Septoria_leaf_spot,Healthy vs Diseased (False Positive),1
+Apple___Apple_scab,"Pepper,_bell___healthy",Healthy vs Diseased (False Negative),1
+Apple___Apple_scab,Peach___Bacterial_spot,Cross-Crop Visual Confusion,1
+Tomato___Tomato_Yellow_Leaf_Curl_Virus,Tomato___Septoria_leaf_spot,Same-Crop Disease Confusion,1
+Apple___Black_rot,Tomato___Bacterial_spot,Cross-Crop Visual Confusion,1
+Apple___Black_rot,Tomato___Late_blight,Cross-Crop Visual Confusion,1
+Tomato___Tomato_Yellow_Leaf_Curl_Virus,Grape___Leaf_blight_(Isariopsis_Leaf_Spot),Cross-Crop Visual Confusion,1
+Raspberry___healthy,Apple___Apple_scab,Healthy vs Diseased (False Positive),1
+Corn_(maize)___Common_rust_,Tomato___Bacterial_spot,Cross-Crop Visual Confusion,1
+Apple___healthy,Strawberry___healthy,Cross-Crop Visual Confusion,1
+Raspberry___healthy,Blueberry___healthy,Cross-Crop Visual Confusion,1
+Apple___healthy,Peach___healthy,Cross-Crop Visual Confusion,1
+Apple___healthy,Grape___healthy,Cross-Crop Visual Confusion,1
+Tomato___Tomato_Yellow_Leaf_Curl_Virus,Corn_(maize)___Northern_Leaf_Blight,Cross-Crop Visual Confusion,1
+Apple___healthy,Grape___Esca_(Black_Measles),Healthy vs Diseased (False Positive),1
+Apple___healthy,Grape___Black_rot,Healthy vs Diseased (False Positive),1
+Tomato___Tomato_Yellow_Leaf_Curl_Virus,Grape___healthy,Healthy vs Diseased (False Negative),1
+Soybean___healthy,"Pepper,_bell___Bacterial_spot",Healthy vs Diseased (False Positive),1
+Apple___healthy,Cherry_(including_sour)___healthy,Cross-Crop Visual Confusion,1
+Soybean___healthy,Potato___Late_blight,Healthy vs Diseased (False Positive),1
+Tomato___Tomato_Yellow_Leaf_Curl_Virus,"Pepper,_bell___healthy",Healthy vs Diseased (False Negative),1
+Apple___Cedar_apple_rust,Tomato___Bacterial_spot,Cross-Crop Visual Confusion,1
+Apple___Cedar_apple_rust,"Pepper,_bell___Bacterial_spot",Cross-Crop Visual Confusion,1
+Apple___Cedar_apple_rust,Orange___Haunglongbing_(Citrus_greening),Cross-Crop Visual Confusion,1
+Apple___Black_rot,Tomato___healthy,Healthy vs Diseased (False Negative),1
+Apple___Black_rot,Tomato___Target_Spot,Cross-Crop Visual Confusion,1
+Tomato___Tomato_Yellow_Leaf_Curl_Virus,Strawberry___healthy,Healthy vs Diseased (False Negative),1
+Corn_(maize)___Common_rust_,Orange___Haunglongbing_(Citrus_greening),Cross-Crop Visual Confusion,1
+Corn_(maize)___Northern_Leaf_Blight,Tomato___healthy,Healthy vs Diseased (False Negative),1
+Tomato___Septoria_leaf_spot,Potato___Late_blight,Cross-Crop Visual Confusion,1
+Peach___healthy,Apple___healthy,Cross-Crop Visual Confusion,1
+Tomato___Early_blight,Corn_(maize)___Northern_Leaf_Blight,Cross-Crop Visual Confusion,1
+"Pepper,_bell___Bacterial_spot",Apple___Apple_scab,Cross-Crop Visual Confusion,1
+Tomato___Early_blight,Grape___Leaf_blight_(Isariopsis_Leaf_Spot),Cross-Crop Visual Confusion,1
+Strawberry___Leaf_scorch,Strawberry___healthy,Healthy vs Diseased (False Negative),1
+Peach___healthy,Tomato___Early_blight,Healthy vs Diseased (False Positive),1
+Peach___healthy,Strawberry___Leaf_scorch,Healthy vs Diseased (False Positive),1
+Peach___healthy,Soybean___healthy,Cross-Crop Visual Confusion,1
+Tomato___Early_blight,Potato___Late_blight,Cross-Crop Visual Confusion,1
+Tomato___Early_blight,Potato___healthy,Healthy vs Diseased (False Negative),1
+Peach___Bacterial_spot,Tomato___Spider_mites Two-spotted_spider_mite,Cross-Crop Visual Confusion,1
+Tomato___Early_blight,Cherry_(including_sour)___Powdery_mildew,Cross-Crop Visual Confusion,1
+Strawberry___Leaf_scorch,Peach___healthy,Healthy vs Diseased (False Negative),1
+Potato___Early_blight,Apple___Apple_scab,Cross-Crop Visual Confusion,1
+Peach___Bacterial_spot,Potato___Late_blight,Cross-Crop Visual Confusion,1
+Potato___Early_blight,Tomato___Leaf_Mold,Cross-Crop Visual Confusion,1
+Tomato___Late_blight,Apple___Apple_scab,Cross-Crop Visual Confusion,1
+Peach___Bacterial_spot,Grape___Leaf_blight_(Isariopsis_Leaf_Spot),Cross-Crop Visual Confusion,1
+Peach___Bacterial_spot,Corn_(maize)___healthy,Healthy vs Diseased (False Negative),1
+Strawberry___Leaf_scorch,Grape___Esca_(Black_Measles),Cross-Crop Visual Confusion,1
+Tomato___Late_blight,Blueberry___healthy,Healthy vs Diseased (False Negative),1
+"Pepper,_bell___Bacterial_spot",Blueberry___healthy,Healthy vs Diseased (False Negative),1
+Tomato___Early_blight,Blueberry___healthy,Healthy vs Diseased (False Negative),1
+Corn_(maize)___Northern_Leaf_Blight,Corn_(maize)___Common_rust_,Same-Crop Disease Confusion,1
+Tomato___Bacterial_spot,"Pepper,_bell___Bacterial_spot",Cross-Crop Visual Confusion,1
+"Pepper,_bell___healthy",Grape___healthy,Cross-Crop Visual Confusion,1
+Strawberry___healthy,Tomato___Tomato_Yellow_Leaf_Curl_Virus,Healthy vs Diseased (False Positive),1
+"Pepper,_bell___healthy",Grape___Black_rot,Healthy vs Diseased (False Positive),1
+Tomato___Bacterial_spot,Apple___Cedar_apple_rust,Cross-Crop Visual Confusion,1
+"Pepper,_bell___healthy",Cherry_(including_sour)___healthy,Cross-Crop Visual Confusion,1
+Tomato___Bacterial_spot,Cherry_(including_sour)___Powdery_mildew,Cross-Crop Visual Confusion,1
+"Pepper,_bell___healthy",Blueberry___healthy,Cross-Crop Visual Confusion,1
+Strawberry___healthy,Grape___healthy,Cross-Crop Visual Confusion,1
+Strawberry___healthy,Grape___Black_rot,Healthy vs Diseased (False Positive),1
+"Pepper,_bell___Bacterial_spot",Strawberry___healthy,Healthy vs Diseased (False Negative),1
+Strawberry___Leaf_scorch,Tomato___Late_blight,Cross-Crop Visual Confusion,1
+Tomato___Bacterial_spot,Potato___healthy,Healthy vs Diseased (False Negative),1
+Strawberry___healthy,Apple___Apple_scab,Healthy vs Diseased (False Positive),1
+"Pepper,_bell___Bacterial_spot",Potato___healthy,Healthy vs Diseased (False Negative),1
+Strawberry___Leaf_scorch,Tomato___healthy,Healthy vs Diseased (False Negative),1
+"Pepper,_bell___healthy",Potato___Late_blight,Healthy vs Diseased (False Positive),1
+Tomato___Bacterial_spot,Tomato___Spider_mites Two-spotted_spider_mite,Same-Crop Disease Confusion,1
+"Pepper,_bell___Bacterial_spot",Grape___Leaf_blight_(Isariopsis_Leaf_Spot),Cross-Crop Visual Confusion,1
+"Pepper,_bell___Bacterial_spot",Grape___Esca_(Black_Measles),Cross-Crop Visual Confusion,1
+"Pepper,_bell___healthy",Strawberry___healthy,Cross-Crop Visual Confusion,1
+Tomato___Late_blight,Cherry_(including_sour)___healthy,Healthy vs Diseased (False Negative),1
+Peach___Bacterial_spot,Blueberry___healthy,Healthy vs Diseased (False Negative),1
+Potato___Late_blight,Grape___Black_rot,Cross-Crop Visual Confusion,1
+Grape___Black_rot,Peach___Bacterial_spot,Cross-Crop Visual Confusion,1
+Tomato___Leaf_Mold,Orange___Haunglongbing_(Citrus_greening),Cross-Crop Visual Confusion,1
+Grape___Esca_(Black_Measles),Squash___Powdery_mildew,Cross-Crop Visual Confusion,1
+Grape___Esca_(Black_Measles),"Pepper,_bell___Bacterial_spot",Cross-Crop Visual Confusion,1
+Grape___Esca_(Black_Measles),Grape___Leaf_blight_(Isariopsis_Leaf_Spot),Same-Crop Disease Confusion,1
+Squash___Powdery_mildew,Strawberry___Leaf_scorch,Cross-Crop Visual Confusion,1
+Potato___Late_blight,Soybean___healthy,Healthy vs Diseased (False Negative),1
+Squash___Powdery_mildew,Peach___Bacterial_spot,Cross-Crop Visual Confusion,1
+Grape___Black_rot,Squash___Powdery_mildew,Cross-Crop Visual Confusion,1
+Grape___Black_rot,Potato___Late_blight,Cross-Crop Visual Confusion,1
+Tomato___Septoria_leaf_spot,Apple___Cedar_apple_rust,Cross-Crop Visual Confusion,1
+Potato___Late_blight,Grape___Esca_(Black_Measles),Cross-Crop Visual Confusion,1
+Tomato___Septoria_leaf_spot,Apple___healthy,Healthy vs Diseased (False Negative),1
+Grape___Black_rot,Grape___Leaf_blight_(Isariopsis_Leaf_Spot),Same-Crop Disease Confusion,1
+Grape___Black_rot,Apple___healthy,Healthy vs Diseased (False Negative),1
+Grape___Black_rot,Apple___Apple_scab,Cross-Crop Visual Confusion,1
+Tomato___Septoria_leaf_spot,Grape___Black_rot,Cross-Crop Visual Confusion,1
+Tomato___Septoria_leaf_spot,Grape___Leaf_blight_(Isariopsis_Leaf_Spot),Cross-Crop Visual Confusion,1
+Potato___Late_blight,Strawberry___Leaf_scorch,Cross-Crop Visual Confusion,1
+Strawberry___healthy,"Pepper,_bell___healthy",Cross-Crop Visual Confusion,1
+Corn_(maize)___Northern_Leaf_Blight,Tomato___Early_blight,Cross-Crop Visual Confusion,1
+Tomato___Leaf_Mold,Cherry_(including_sour)___healthy,Healthy vs Diseased (False Negative),1
+Tomato___Leaf_Mold,Cherry_(including_sour)___Powdery_mildew,Cross-Crop Visual Confusion,1
+Grape___Esca_(Black_Measles),Strawberry___healthy,Healthy vs Diseased (False Negative),1
+Grape___Esca_(Black_Measles),Tomato___Septoria_leaf_spot,Cross-Crop Visual Confusion,1
+Orange___Haunglongbing_(Citrus_greening),Tomato___Late_blight,Cross-Crop Visual Confusion,1
+Orange___Haunglongbing_(Citrus_greening),Strawberry___Leaf_scorch,Cross-Crop Visual Confusion,1
+Tomato___Late_blight,Grape___Leaf_blight_(Isariopsis_Leaf_Spot),Cross-Crop Visual Confusion,1
+Orange___Haunglongbing_(Citrus_greening),Potato___Early_blight,Cross-Crop Visual Confusion,1
+Strawberry___Leaf_scorch,Blueberry___healthy,Healthy vs Diseased (False Negative),1
+Orange___Haunglongbing_(Citrus_greening),Corn_(maize)___Common_rust_,Cross-Crop Visual Confusion,1
+Orange___Haunglongbing_(Citrus_greening),Cherry_(including_sour)___healthy,Healthy vs Diseased (False Negative),1
+Grape___healthy,Raspberry___healthy,Cross-Crop Visual Confusion,1
+Apple___Apple_scab,Orange___Haunglongbing_(Citrus_greening),Cross-Crop Visual Confusion,1
+Grape___healthy,Orange___Haunglongbing_(Citrus_greening),Healthy vs Diseased (False Positive),1
+Grape___healthy,Cherry_(including_sour)___healthy,Cross-Crop Visual Confusion,1
+Grape___Leaf_blight_(Isariopsis_Leaf_Spot),Tomato___Tomato_Yellow_Leaf_Curl_Virus,Cross-Crop Visual Confusion,1
+Grape___Leaf_blight_(Isariopsis_Leaf_Spot),Tomato___Late_blight,Cross-Crop Visual Confusion,1
+Grape___Leaf_blight_(Isariopsis_Leaf_Spot),Squash___Powdery_mildew,Cross-Crop Visual Confusion,1
+Grape___Leaf_blight_(Isariopsis_Leaf_Spot),Grape___healthy,Healthy vs Diseased (False Negative),1
+Squash___Powdery_mildew,Tomato___Late_blight,Cross-Crop Visual Confusion,1
+Raspberry___healthy,Tomato___Bacterial_spot,Healthy vs Diseased (False Positive),1
+Potato___Late_blight,Potato___healthy,Healthy vs Diseased (False Negative),1
+Grape___Esca_(Black_Measles),Tomato___Spider_mites Two-spotted_spider_mite,Cross-Crop Visual Confusion,1
+Raspberry___healthy,Tomato___Leaf_Mold,Healthy vs Diseased (False Positive),1
