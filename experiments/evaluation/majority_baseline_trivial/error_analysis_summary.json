@@ -1,0 +1,16 @@
+{
+  "total_test_samples": 8210,
+  "total_misclassified": 7271,
+  "samples_inspected_in_grid": 20,
+  "failure_categories": {
+    "Cross-Crop Visual Confusion": 5069,
+    "Healthy vs Diseased (False Positive)": 2202
+  },
+  "most_common_confusion": {
+    "true_class": "Tomato___Tomato_Yellow_Leaf_Curl_Virus",
+    "predicted_class": "Orange___Haunglongbing_(Citrus_greening)",
+    "failure_category": "Cross-Crop Visual Confusion",
+    "count": 843,
+    "proposed_fix": "Enforce crop-conditioned multi-task supervision or leaf-shape augmentation to separate 'Tomato___Tomato_Yellow_Leaf_Curl_Virus' from visually similar symptoms in 'Orange___Haunglongbing_(Citrus_greening)'."
+  }
+}
